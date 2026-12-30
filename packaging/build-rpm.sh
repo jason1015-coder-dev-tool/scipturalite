@@ -36,7 +36,6 @@ Release: 1
 Summary: Small terminal text editor written in Press
 License: MIT
 URL: https://github.com/press-lang/press
-Architecture: x86_64
 AutoReqProv: no
 
 %description
