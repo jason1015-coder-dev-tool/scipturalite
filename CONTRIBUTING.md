@@ -11,7 +11,7 @@ and the stolen Go terminal guest lives in `guest/bubbletea.go`.
 
 `run.sh` refreshes the Go sandbox manifest and `pressINDEX`, runs
 `rho build`, sets up the runtime store with `fs/` and `root/` links, puts the
-terminal in raw mode, and starts `./press`.
+terminal in raw mode, and starts `./scripturalite`.
 
 Build only:
 
@@ -23,7 +23,7 @@ PRESS_RHO_HOME="$PWD/.rho" ./run.sh --build-only
 
 Build packages locally with `packaging/build-deb.sh`, `packaging/build-rpm.sh`
 or `packaging/build-arch.sh`. Each script takes the binary path and an output
-directory (default: `press` and `dist/`).
+directory (default: `scripturalite` and `dist/`).
 
 - `.github/workflows/packages.yml` builds the editor and all three packages on
   pushes, pull requests and manual runs.

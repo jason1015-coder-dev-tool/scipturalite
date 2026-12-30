@@ -3,11 +3,11 @@
 set -e
 
 VERSION="__VERSION__"
-BIN="/usr/lib/scriptura-lite/press"
+BIN="/usr/lib/scriptura-lite/scripturalite"
 
 usage() {
     cat <<EOF
-Usage: scriptura-lite [options] [file]
+Usage: scrpl [options] [file]
 
 A small terminal (TUI) text editor written in Press.
 
@@ -24,12 +24,12 @@ EOF
 
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
-    -V|--version) printf 'scriptura-lite %s\n' "$VERSION"; exit 0 ;;
+    -V|--version) printf 'scrpl %s\n' "$VERSION"; exit 0 ;;
     --) shift ;;
 esac
 
 if [ ! -x "$BIN" ]; then
-    printf 'scriptura-lite: editor binary not found at %s\n' "$BIN" >&2
+    printf 'scrpl: editor binary not found at %s\n' "$BIN" >&2
     exit 1
 fi
 

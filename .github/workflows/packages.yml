@@ -21,7 +21,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Compute version
         id: version
@@ -34,14 +34,15 @@ jobs:
           echo "version=$V" >> "$GITHUB_OUTPUT"
 
       - name: Install Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Install Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: 'stable'
+          cache: false
 
       - name: Install Press tools
         run: |
@@ -52,31 +53,31 @@ jobs:
         run: ./run.sh --build-only
 
       - name: Upload binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: press-binary
-          path: press
+          name: scripturalite-binary
+          path: scripturalite
           if-no-files-found: error
 
   package-deb:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          name: press-binary
+          name: scripturalite-binary
           path: .
 
       - name: Build .deb
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          chmod +x press
-          bash packaging/build-deb.sh press dist
+          chmod +x scripturalite
+          bash packaging/build-deb.sh scripturalite dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: package-deb
           path: dist/*.deb
@@ -86,11 +87,11 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          name: press-binary
+          name: scripturalite-binary
           path: .
 
       - name: Install rpmbuild
@@ -100,10 +101,10 @@ jobs:
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          chmod +x press
-          bash packaging/build-rpm.sh press dist
+          chmod +x scripturalite
+          bash packaging/build-rpm.sh scripturalite dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: package-rpm
           path: dist/*.rpm
@@ -113,18 +114,18 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          name: press-binary
+          name: scripturalite-binary
           path: .
 
       - name: Build Arch package
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          chmod +x press
+          chmod +x scripturalite
           mkdir -p dist
           chmod 777 dist
           docker run --rm \
@@ -142,7 +143,7 @@ jobs:
               su builder -c "cd /home/builder/src && VERSION='$VERSION' OUT=/out bash packaging/build-arch.sh"
             '
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: package-arch
           path: dist/*.pkg.tar.*

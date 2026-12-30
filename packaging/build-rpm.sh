@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BIN="${1:-$ROOT/press}"
+BIN="${1:-$ROOT/scripturalite}"
 OUT="${2:-$ROOT/dist}"
 VERSION="${VERSION:-$(bash "$ROOT/packaging/version.sh")}"
 RPMVER="$(printf '%s' "$VERSION" | sed 's/[^A-Za-z0-9._+~]/./g')"
@@ -22,9 +22,9 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 
-cp "$BIN" "$WORK/SOURCES/press"
-sed "s|__VERSION__|$VERSION|g" "$ROOT/packaging/scriptura-lite" > "$WORK/SOURCES/scriptura-lite"
-chmod 755 "$WORK/SOURCES/scriptura-lite"
+cp "$BIN" "$WORK/SOURCES/scripturalite"
+sed "s|__VERSION__|$VERSION|g" "$ROOT/packaging/scrpl" > "$WORK/SOURCES/scrpl"
+chmod 755 "$WORK/SOURCES/scrpl"
 cp "$ROOT/README.md" "$WORK/SOURCES/README.md"
 cp "$ROOT/LICENSE" "$WORK/SOURCES/LICENSE"
 
@@ -43,14 +43,14 @@ Scriptura Lite is a terminal (TUI) text editor written in Press.
 It follows the Bubble Tea model -> update -> view loop.
 
 %install
-install -Dm755 %{_sourcedir}/press %{buildroot}/usr/lib/scriptura-lite/press
-install -Dm755 %{_sourcedir}/scriptura-lite %{buildroot}/usr/bin/scriptura-lite
+install -Dm755 %{_sourcedir}/scripturalite %{buildroot}/usr/lib/scriptura-lite/scripturalite
+install -Dm755 %{_sourcedir}/scrpl %{buildroot}/usr/bin/scrpl
 install -Dm644 %{_sourcedir}/README.md %{buildroot}/usr/share/doc/scriptura-lite/README.md
 install -Dm644 %{_sourcedir}/LICENSE %{buildroot}/usr/share/doc/scriptura-lite/LICENSE
 
 %files
-/usr/lib/scriptura-lite/press
-/usr/bin/scriptura-lite
+/usr/lib/scriptura-lite/scripturalite
+/usr/bin/scrpl
 %doc /usr/share/doc/scriptura-lite/README.md
 %doc /usr/share/doc/scriptura-lite/LICENSE
 

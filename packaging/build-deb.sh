@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BIN="${1:-$ROOT/press}"
+BIN="${1:-$ROOT/scripturalite}"
 OUT="${2:-$ROOT/dist}"
 VERSION="${VERSION:-$(bash "$ROOT/packaging/version.sh")}"
 
@@ -26,9 +26,9 @@ mkdir -p "$STAGE/DEBIAN" \
     "$STAGE/usr/lib/scriptura-lite" \
     "$STAGE/usr/share/doc/scriptura-lite"
 
-install -m 755 "$BIN" "$STAGE/usr/lib/scriptura-lite/press"
-sed "s|__VERSION__|$VERSION|g" "$ROOT/packaging/scriptura-lite" > "$STAGE/usr/bin/scriptura-lite"
-chmod 755 "$STAGE/usr/bin/scriptura-lite"
+install -m 755 "$BIN" "$STAGE/usr/lib/scriptura-lite/scripturalite"
+sed "s|__VERSION__|$VERSION|g" "$ROOT/packaging/scrpl" > "$STAGE/usr/bin/scrpl"
+chmod 755 "$STAGE/usr/bin/scrpl"
 cp "$ROOT/README.md" "$STAGE/usr/share/doc/scriptura-lite/README.md"
 cp "$ROOT/LICENSE" "$STAGE/usr/share/doc/scriptura-lite/copyright"
 chmod 644 "$STAGE/usr/share/doc/scriptura-lite/README.md" "$STAGE/usr/share/doc/scriptura-lite/copyright"

@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BIN="${1:-$ROOT/press}"
+BIN="${1:-$ROOT/scripturalite}"
 OUT="${2:-${OUT:-$ROOT/dist}}"
 VERSION="${VERSION:-$(bash "$ROOT/packaging/version.sh")}"
 PKGVER="$(printf '%s' "$VERSION" | sed 's/[^A-Za-z0-9._]/./g')"
@@ -21,14 +21,14 @@ fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-cp "$BIN" "$WORK/press"
-sed "s|__VERSION__|$VERSION|g" "$ROOT/packaging/scriptura-lite" > "$WORK/scriptura-lite"
-chmod 755 "$WORK/scriptura-lite"
+cp "$BIN" "$WORK/scripturalite"
+sed "s|__VERSION__|$VERSION|g" "$ROOT/packaging/scrpl" > "$WORK/scrpl"
+chmod 755 "$WORK/scrpl"
 cp "$ROOT/README.md" "$WORK/README.md"
 cp "$ROOT/LICENSE" "$WORK/LICENSE"
 
-SUM_BIN="$(sha256sum "$WORK/press" | cut -d ' ' -f1)"
-SUM_LAUNCHER="$(sha256sum "$WORK/scriptura-lite" | cut -d ' ' -f1)"
+SUM_BIN="$(sha256sum "$WORK/scripturalite" | cut -d ' ' -f1)"
+SUM_LAUNCHER="$(sha256sum "$WORK/scrpl" | cut -d ' ' -f1)"
 SUM_README="$(sha256sum "$WORK/README.md" | cut -d ' ' -f1)"
 SUM_LICENSE="$(sha256sum "$WORK/LICENSE" | cut -d ' ' -f1)"
 
@@ -41,12 +41,12 @@ arch=('x86_64')
 url="https://github.com/press-lang/press"
 license=('MIT')
 depends=('bash' 'coreutils')
-source=('press' 'scriptura-lite' 'README.md' 'LICENSE')
+source=('scripturalite' 'scrpl' 'README.md' 'LICENSE')
 sha256sums=('$SUM_BIN' '$SUM_LAUNCHER' '$SUM_README' '$SUM_LICENSE')
 
 package() {
-  install -Dm755 "\$srcdir/press" "\$pkgdir/usr/lib/scriptura-lite/press"
-  install -Dm755 "\$srcdir/scriptura-lite" "\$pkgdir/usr/bin/scriptura-lite"
+  install -Dm755 "\$srcdir/scripturalite" "\$pkgdir/usr/lib/scriptura-lite/scripturalite"
+  install -Dm755 "\$srcdir/scrpl" "\$pkgdir/usr/bin/scrpl"
   install -Dm644 "\$srcdir/README.md" "\$pkgdir/usr/share/doc/scriptura-lite/README.md"
   install -Dm644 "\$srcdir/LICENSE" "\$pkgdir/usr/share/doc/scriptura-lite/LICENSE"
 }

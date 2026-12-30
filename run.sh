@@ -52,6 +52,39 @@ if [ -n "$FILE" ]; then
         *) ABS="$PWD/$FILE" ;;
     esac
 fi
+# The guest WASI runtime cannot read directories (readdirent is missing), so
+# build a small file manifest for the interactive file browser.
+MANIFEST="$STORE/go/.scriptura_files"
+: > "$MANIFEST"
+emit_manifest() {
+    local root="$1" prefix="$2" depth="$3"
+    [ -d "$root" ] || return 0
+    find "$root" -mindepth 1 -maxdepth "$depth" \
+        \( -name .rho -o -name .git -o -name pressINDEX -o -name node_modules \) -prune -o \
+        -printf '%y\t%P\n' 2>/dev/null |
+    while IFS=$'\t' read -r typ rel; do
+        [ -z "$rel" ] && continue
+        local dir name disp t
+        if [ "${rel#*/}" = "$rel" ]; then dir=""; else dir="${rel%/*}"; fi
+        name="${rel##*/}"
+        if [ -n "$prefix" ]; then
+            if [ -n "$dir" ]; then disp="$prefix/$dir"; else disp="$prefix"; fi
+        else
+            disp="$dir"
+        fi
+        case "$typ" in d) t=D ;; *) t=F ;; esac
+        printf '%s\t%s\t%s\n' "$disp" "$name" "$t" >> "$MANIFEST"
+    done
+}
+emit_manifest "$PWD" "" 6
+emit_manifest "$PWD" "$PWD" 6
+if [ -n "$ABS" ]; then
+    LAUNCH_DIR="$(dirname "$ABS")"
+    if [ -d "$LAUNCH_DIR" ] && [ "$LAUNCH_DIR" != "$PWD" ]; then
+        emit_manifest "$LAUNCH_DIR" "$LAUNCH_DIR" 4
+    fi
+fi
+
 printf '%s %s\n%s\n' "$ROWS" "$COLS" "$ABS" > "$STORE/go/.scriptura_launch"
 
 if [ -t 0 ]; then
@@ -59,4 +92,4 @@ if [ -t 0 ]; then
     RAW=1
 fi
 
-PRESS_RHO_HOME="$STORE" ./press
+PRESS_RHO_HOME="$STORE" ./scripturalite

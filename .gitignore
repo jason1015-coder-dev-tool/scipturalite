@@ -9,6 +9,7 @@ secrets.json
 
 # Press build output
 /press
+/scripturalite
 /press.ll
 /press.o
 /press_unit_*.o

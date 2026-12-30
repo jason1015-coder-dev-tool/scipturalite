@@ -44,11 +44,39 @@ PRESS_RHO_HOME="$PWD/.rho" ./run.sh --build-only
 | Ctrl+O | Open a file (type its path, Enter; Esc cancels) |
 | Ctrl+G | Go to line (type the line number, Enter; Esc cancels) |
 | Ctrl+N | New empty buffer |
+| Esc or F1 | Open the interactive menu bar (File, Edit, View) |
+| Ctrl+T | Cycle theme family (Default, Blue, Green, Red, Yellow, Brown, Cyan, Violet) |
+| Ctrl+B | Toggle light/dark mode |
 | Ctrl+Q | Quit |
+
+The editor uses the Scriptura Qt editor theme: window, gutter, current-line
+highlight, status bar and syntax colours. Syntax highlighting follows the file
+extension (Go, Python, C/C++, JavaScript/TypeScript, Rust, Java, Shell, Press,
+Lua/SQL). `Ctrl+T` cycles the theme family and `Ctrl+B` switches dark/light.
+
+## Interactive controls
+
+Press `Esc` or `F1` to open the menu bar. Use Left/Right to choose a menu,
+Up/Down to choose an item, Enter to run it, and Esc to close the menu.
+
+- **File**: New, Open..., Save, Save As..., Quit
+- **Edit**: Undo, Redo, Goto Line...
+- **View**: Theme..., Toggle Light/Dark, Cycle Theme
+
+The **Open** and **Save As** menus open a file browser. Up/Down selects an
+entry, Enter opens a directory or chooses a file, Tab switches between the
+file list and the save name (Save As), and Esc closes the browser.
+
+The **Theme** menu shows the 16 Qt themes (8 families, Dark and Light) in a
+list. Up/Down selects a theme, Enter applies it, and Esc cancels.
+
+The **Goto Line** menu opens a dialog. Type a line number or use Up/Down to
+adjust it, then press Enter to jump and Esc to cancel.
 
 The editor keeps the preferred column when you move up and down through
 short lines. The status bar shows `row:col`, line count `L:n`, `*` when
-modified, and the last message (`SAVED`, `LOADED`, `LOAD FAILED`, ...).
+modified, the last message (`SAVED`, `LOADED`, `LOAD FAILED`, ...) and the
+language name.
 
 ## Project layout
 
@@ -64,13 +92,13 @@ modified, and the last message (`SAVED`, `LOADED`, `LOAD FAILED`, ...).
 `packaging/` holds the launcher and package build scripts:
 
 ```bash
-packaging/build-deb.sh press dist    # needs dpkg-deb
-packaging/build-rpm.sh press dist    # needs rpmbuild
-packaging/build-arch.sh press dist   # needs makepkg (Arch Linux)
+packaging/build-deb.sh scripturalite dist    # needs dpkg-deb
+packaging/build-rpm.sh scripturalite dist    # needs rpmbuild
+packaging/build-arch.sh scripturalite dist   # needs makepkg (Arch Linux)
 ```
 
-Each package installs `scriptura-lite` to `/usr/bin` and the editor binary to
-`/usr/lib/scriptura-lite/press`. Set `VERSION` to choose the package version;
+Each package installs the `scrpl` command to `/usr/bin` and the editor binary to
+`/usr/lib/scriptura-lite/scripturalite`. Set `VERSION` to choose the package version;
 the default comes from the git tag or commit.
 
 CI builds the `.deb`, `.rpm` and Arch packages on every push and pull request
