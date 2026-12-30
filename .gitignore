@@ -16,6 +16,7 @@ secrets.json
 /pressINDEX/
 /.rho/
 /guest/*.wasm
+/dist/
 
 # Editors / test output / OS
 *.swp

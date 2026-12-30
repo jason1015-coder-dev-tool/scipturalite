@@ -34,17 +34,21 @@ PRESS_RHO_HOME="$PWD/.rho" ./run.sh --build-only
 |-----|--------|
 | Arrow keys | Move the cursor |
 | Home / End | Start / end of line |
+| Ctrl+Left / Ctrl+Right | Move by word |
 | Page Up / Page Down | Move one page |
 | Enter | New line |
 | Tab | Insert two spaces |
 | Backspace / Delete | Delete text |
-| Ctrl+S | Save |
+| Ctrl+Z / Ctrl+Y | Undo / redo |
+| Ctrl+S | Save (with no file name, opens the Save as prompt) |
 | Ctrl+O | Open a file (type its path, Enter; Esc cancels) |
+| Ctrl+G | Go to line (type the line number, Enter; Esc cancels) |
 | Ctrl+N | New empty buffer |
 | Ctrl+Q | Quit |
 
-The status bar shows `row:col`, line count `L:n`, `*` when modified, and the
-last message (`SAVED`, `LOADED`, `LOAD FAILED`, ...).
+The editor keeps the preferred column when you move up and down through
+short lines. The status bar shows `row:col`, line count `L:n`, `*` when
+modified, and the last message (`SAVED`, `LOADED`, `LOAD FAILED`, ...).
 
 ## Project layout
 
@@ -54,6 +58,25 @@ last message (`SAVED`, `LOADED`, `LOAD FAILED`, ...).
 - `rho.list` - Press dependency record
 - `run.sh` - build and launch wrapper
 - `tests/test_tui.py` - pty tests for editing, saving and opening files
+
+## Packages
+
+`packaging/` holds the launcher and package build scripts:
+
+```bash
+packaging/build-deb.sh press dist    # needs dpkg-deb
+packaging/build-rpm.sh press dist    # needs rpmbuild
+packaging/build-arch.sh press dist   # needs makepkg (Arch Linux)
+```
+
+Each package installs `scriptura-lite` to `/usr/bin` and the editor binary to
+`/usr/lib/scriptura-lite/press`. Set `VERSION` to choose the package version;
+the default comes from the git tag or commit.
+
+CI builds the `.deb`, `.rpm` and Arch packages on every push and pull request
+(`.github/workflows/packages.yml`). When a `v*` tag is created,
+`.github/workflows/release.yml` runs the tests, builds all three packages, and
+publishes them on a GitHub release.
 
 ## Tests
 

@@ -1,0 +1,165 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute version
+        id: version
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+
+      - name: Install Press tools
+        run: |
+          git clone --depth 1 https://github.com/press-lang/press /tmp/press
+          sudo env PREFIX=/usr/local KEEP_DEPS=1 /tmp/press/install.sh --keep-deps
+
+      - name: Build editor
+        run: ./run.sh --build-only
+
+      - name: Run TUI tests
+        run: python3 tests/test_tui.py
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: press-binary
+          path: press
+          if-no-files-found: error
+
+  package-deb:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: press-binary
+          path: .
+
+      - name: Build .deb
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          chmod +x press
+          bash packaging/build-deb.sh press dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-deb
+          path: dist/*.deb
+          if-no-files-found: error
+
+  package-rpm:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: press-binary
+          path: .
+
+      - name: Install rpmbuild
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
+      - name: Build .rpm
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          chmod +x press
+          bash packaging/build-rpm.sh press dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-rpm
+          path: dist/*.rpm
+          if-no-files-found: error
+
+  package-arch:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: press-binary
+          path: .
+
+      - name: Build Arch package
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          chmod +x press
+          mkdir -p dist
+          chmod 777 dist
+          docker run --rm \
+            -v "$PWD:/src:ro" \
+            -v "$PWD/dist:/out" \
+            -e VERSION="$VERSION" \
+            -w /tmp \
+            archlinux:base-devel \
+            bash -lc '
+              set -e
+              pacman -Sy --noconfirm --needed git >/dev/null
+              useradd -m builder
+              cp -r /src /home/builder/src
+              chown -R builder /home/builder
+              su builder -c "cd /home/builder/src && VERSION='$VERSION' OUT=/out bash packaging/build-arch.sh"
+            '
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-arch
+          path: dist/*.pkg.tar.*
+          if-no-files-found: error
+
+  release:
+    needs: [ test, package-deb, package-rpm, package-arch ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p dist
+          find artifacts -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.pkg.tar.*' \) -exec cp {} dist/ \;
+          ls -l dist
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/* --title "Scriptura Lite $TAG" --generate-notes --repo "$GITHUB_REPOSITORY"
+          fi

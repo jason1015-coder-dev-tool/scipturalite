@@ -19,6 +19,17 @@ Build only:
 PRESS_RHO_HOME="$PWD/.rho" ./run.sh --build-only
 ```
 
+## Packages
+
+Build packages locally with `packaging/build-deb.sh`, `packaging/build-rpm.sh`
+or `packaging/build-arch.sh`. Each script takes the binary path and an output
+directory (default: `press` and `dist/`).
+
+- `.github/workflows/packages.yml` builds the editor and all three packages on
+  pushes, pull requests and manual runs.
+- `.github/workflows/release.yml` runs the tests, builds all three packages and
+  creates a GitHub release when a `v*` tag is pushed.
+
 ## Guidelines
 
 - **Editor logic stays in Press.** Model, key handling, and view code belong in

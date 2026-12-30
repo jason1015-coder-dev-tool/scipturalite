@@ -1,0 +1,77 @@
+#!/bin/bash
+# Scriptura Lite launcher. Builds a small runtime store and starts the editor.
+set -e
+
+VERSION="__VERSION__"
+BIN="/usr/lib/scriptura-lite/press"
+
+usage() {
+    cat <<EOF
+Usage: scriptura-lite [options] [file]
+
+A small terminal (TUI) text editor written in Press.
+
+Options:
+  -h, --help     show this help
+  -V, --version  show the version
+
+Keys:
+  Ctrl+S Save        Ctrl+O Open        Ctrl+N New
+  Ctrl+G Goto line   Ctrl+Q Quit
+  Ctrl+Z Undo        Ctrl+Y Redo
+EOF
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    -V|--version) printf 'scriptura-lite %s\n' "$VERSION"; exit 0 ;;
+    --) shift ;;
+esac
+
+if [ ! -x "$BIN" ]; then
+    printf 'scriptura-lite: editor binary not found at %s\n' "$BIN" >&2
+    exit 1
+fi
+
+STORE="$(mktemp -d "${TMPDIR:-/tmp}/scriptura-run.XXXXXX")"
+RAW=0
+cleanup() {
+    if [ "$RAW" = 1 ]; then
+        stty sane 2>/dev/null || true
+    fi
+    rm -rf "$STORE"
+}
+trap cleanup EXIT
+
+# The stolen Go guest sees the store's go/ directory as its filesystem preopen.
+# Link fs/ to the current directory and root/ to / so relative and absolute
+# paths both work from the editor.
+mkdir -p "$STORE/go"
+ln -s "$PWD" "$STORE/go/fs"
+ln -s / "$STORE/go/root"
+
+ROWS=24
+COLS=80
+if [ -t 0 ] && command -v stty >/dev/null 2>&1; then
+    SIZE="$(stty size 2>/dev/null || true)"
+    if [ -n "$SIZE" ]; then
+        read -r ROWS COLS <<< "$SIZE"
+    fi
+fi
+
+FILE="${1:-}"
+ABS=""
+if [ -n "$FILE" ]; then
+    case "$FILE" in
+        /*) ABS="$FILE" ;;
+        *) ABS="$PWD/$FILE" ;;
+    esac
+fi
+printf '%s %s\n%s\n' "$ROWS" "$COLS" "$ABS" > "$STORE/go/.scriptura_launch"
+
+if [ -t 0 ]; then
+    stty raw -echo
+    RAW=1
+fi
+
+PRESS_RHO_HOME="$STORE" "$BIN"

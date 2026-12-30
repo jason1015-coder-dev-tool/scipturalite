@@ -116,6 +116,66 @@ def main():
         check("new-buffer session exits cleanly", rc == 0, "rc=%r err=%r" % (rc, err[-300:]))
         text = screen_text(out)
         check("new buffer clears modified mark", "1:1 L:1 " in text and "1:1 L:1 *" not in text, text[-200:])
+
+        # Undo and redo restore edits.
+        path = os.path.join(tmp, "tui_undo.txt")
+        out, err, rc = session(
+            [b"abcd", b"\x1a", b"\x19", b"\x1a", b"\x1a", b"\x13", b"\x11"],
+            [path],
+        )
+        check("undo session exits cleanly", rc == 0, "rc=%r err=%r" % (rc, err[-300:]))
+        with open(path, "rb") as fh:
+            data = fh.read()
+        check("undo and redo produce expected bytes", data == b"ab", repr(data))
+
+        # Save with no file name opens the save-as prompt.
+        path = os.path.join(tmp, "tui_saveas.txt")
+        out, err, rc = session(
+            [b"hi", b"\x13", path.encode(), b"\r", b"\x11"],
+            [],
+        )
+        check("save-as session exits cleanly", rc == 0, "rc=%r err=%r" % (rc, err[-300:]))
+        check("save-as prompt shown", "Save as:" in out and "SAVED" in out)
+        with open(path, "rb") as fh:
+            data = fh.read()
+        check("save-as writes expected bytes", data == b"hi", repr(data))
+
+        # Goto line moves the cursor to a later line.
+        path = os.path.join(tmp, "tui_goto.txt")
+        with open(path, "wb") as fh:
+            fh.write(b"one\ntwo\nthree\n")
+        out, err, rc = session(
+            [b"\x07", b"3", b"\r", b"X", b"\x13", b"\x11"],
+            [path],
+        )
+        check("goto session exits cleanly", rc == 0, "rc=%r err=%r" % (rc, err[-300:]))
+        with open(path, "rb") as fh:
+            data = fh.read()
+        check("goto line inserts on target line", data == b"one\ntwo\nXthree\n", repr(data))
+
+        # Ctrl+Left and Ctrl+Right move by words.
+        path = os.path.join(tmp, "tui_words.txt")
+        out, err, rc = session(
+            [b"foo bar baz", b"\x1b[1;5D", b"\x1b[1;5D", b"X", b"\x13", b"\x11"],
+            [path],
+        )
+        check("word session exits cleanly", rc == 0, "rc=%r err=%r" % (rc, err[-300:]))
+        with open(path, "rb") as fh:
+            data = fh.read()
+        check("word movement inserts at word start", data == b"foo Xbar baz", repr(data))
+
+        # Moving down and up keeps the preferred column.
+        path = os.path.join(tmp, "tui_col.txt")
+        with open(path, "wb") as fh:
+            fh.write(b"abcdef\nx\nabcdef\n")
+        out, err, rc = session(
+            [b"\x1b[C", b"\x1b[C", b"\x1b[B", b"\x1b[B", b"Z", b"\x13", b"\x11"],
+            [path],
+        )
+        check("column session exits cleanly", rc == 0, "rc=%r err=%r" % (rc, err[-300:]))
+        with open(path, "rb") as fh:
+            data = fh.read()
+        check("sticky column restored on short line", data == b"abcdef\nx\nabZcdef\n", repr(data))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("All TUI tests passed.", flush=True)
