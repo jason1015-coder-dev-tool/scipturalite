@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+
+      - name: Install Press tools
+        run: |
+          git clone --depth 1 https://github.com/press-lang/press /tmp/press
+          sudo env PREFIX=/usr/local KEEP_DEPS=1 /tmp/press/install.sh --keep-deps
+
+      - name: Check generated files are ignored
+        run: |
+          test -z "$(git status --porcelain --ignored=no)"
+
+      - name: Run TUI tests
+        run: python3 tests/test_tui.py

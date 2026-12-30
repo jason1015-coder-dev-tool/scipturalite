@@ -1,49 +1,62 @@
 #!/bin/bash
+# Build and run Scriptura Lite TUI (Press project).
+# Usage: ./run.sh [file]
 set -e
+cd "$(dirname "$0")"
 
-BUILD_DIR="cmake-build-Debug"
+export PRESS_RHO_HOME="$PWD/.rho"
 
-echo "=== Building Scriptura (Debug) ==="
+# The Go guest source lives in guest/; refresh the sandbox manifest and member
+# index so edits to guest/bubbletea.go are always picked up by rho build.
+# Keep the Go toolchain directory in $PRESS_RHO_HOME/go/toolchain.
+rm -f "$PRESS_RHO_HOME/go/.rho-environment.json" "$PRESS_RHO_HOME/go/bubbletea.go"
+rm -rf pressINDEX
 
-# Build the Rust backend first with the same --target-dir that CMake expects.
-# Note: the target dir must be resolved from the project root BEFORE cd-ing
-# into src/rust_backend, otherwise cargo would emit the library into
-# src/rust_backend/cmake-build-Debug and CMake would link a stale copy.
-if command -v cargo &>/dev/null && [ -d src/rust_backend ]; then
-    echo "Building Rust backend library..."
-    mkdir -p "$BUILD_DIR/rust_backend_target"
-    RUST_TARGET_DIR="$(pwd)/$BUILD_DIR/rust_backend_target"
-    (cd src/rust_backend && cargo build --release --target-dir "$RUST_TARGET_DIR")
-else
-    echo "WARNING: Rust/Cargo not found. The Rust backend library cannot be built."
-    echo "Install Rust via: curl --proto =https --tlsv1.2 -sSf https://sh.rustup.rs | sh"
-    echo "Continuing build without Rust backend (Qt UI only)..."
+rho build
+
+if [ "${1:-}" = "--build-only" ]; then
+    exit 0
 fi
 
-# Always (re)configure CMake every run, so glob changes (CONFIGURE_DEPENDS),
-# CMakeLists edits, and the generated build files are always up to date.
-echo "Configuring CMake..."
-mkdir -p "$BUILD_DIR"
-cmake -B "$BUILD_DIR" -S . -DCMAKE_BUILD_TYPE=Debug
+STORE="$(mktemp -d "${TMPDIR:-/tmp}/scriptura-run.XXXXXX")"
+RAW=0
+cleanup() {
+    if [ "$RAW" = 1 ]; then
+        stty sane 2>/dev/null || true
+    fi
+    rm -rf "$STORE"
+}
+trap cleanup EXIT
 
-echo "Building C++ project..."
-# Remove the previous executable up front so a fresh binary is ALWAYS linked
-# from the latest objects — even if CMake would otherwise consider it
-# up to date. Object compilation stays incremental, so this is fast.
-rm -f "$BUILD_DIR/scriptura-lite" "$BUILD_DIR/scriptura-lite.exe"
-rm -rf "$BUILD_DIR/scriptura-lite.app"
+# The stolen Go guest sees $PRESS_RHO_HOME/go as its filesystem preopen.
+# Link fs/ to the current directory and root/ to / so the editor can open
+# relative paths and absolute paths.
+mkdir -p "$STORE/go"
+ln -s "$PWD" "$STORE/go/fs"
+ln -s / "$STORE/go/root"
 
-if command -v nproc &>/dev/null; then
-    cmake --build "$BUILD_DIR" -j$(nproc)
-else
-    cmake --build "$BUILD_DIR" -j$(sysctl -n hw.ncpu)
+ROWS=24
+COLS=80
+if [ -t 0 ] && command -v stty >/dev/null 2>&1; then
+    SIZE="$(stty size 2>/dev/null || true)"
+    if [ -n "$SIZE" ]; then
+        read -r ROWS COLS <<< "$SIZE"
+    fi
 fi
 
-echo
-echo "Build complete. Launching Scriptura..."
-
-if [ -d "$BUILD_DIR/scriptura-lite.app" ]; then
-    open "$BUILD_DIR/scriptura-lite.app"
-else
-    "$BUILD_DIR/scriptura-lite"
+FILE="${1:-}"
+ABS=""
+if [ -n "$FILE" ]; then
+    case "$FILE" in
+        /*) ABS="$FILE" ;;
+        *) ABS="$PWD/$FILE" ;;
+    esac
 fi
+printf '%s %s\n%s\n' "$ROWS" "$COLS" "$ABS" > "$STORE/go/.scriptura_launch"
+
+if [ -t 0 ]; then
+    stty raw -echo
+    RAW=1
+fi
+
+PRESS_RHO_HOME="$STORE" ./press

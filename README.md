@@ -1,44 +1,79 @@
 # Scriptura Lite
 
-A lightweight Qt and Rust code editor — Qt for the UI, Rust for safe backend services.
-the editor I acturally use, since nov 26
-
-[![Build & Deploy Scriptura](https://github.com/jason1015-coder/scipturalite/actions/workflows/build.yml/badge.svg)](https://github.com/jason1015-coder/scipturalite/actions/workflows/build.yml)
-[![Run Unit Tests](https://github.com/jason1015-coder/scipturalite/actions/workflows/test.yml/badge.svg)](https://github.com/jason1015-coder/scipturalite/actions/workflows/test.yml)
-
-> **Status:** pre-1.0, and in active development. Expect bugs and occasional broken features.
-
----
+A small terminal (TUI) text editor written in [Press](https://github.com/press-lang/press).
+It follows the Bubble Tea model -> update -> view loop and steals a Go guest
+package through Press's `steal()` mechanism.
 
 ## Requirements
 
-- **Qt 6** (with Widgets, Network, Sql, and LinguistTools modules)
-- **CMake 3.16+**
-- **C++17 compiler** (GCC, Clang, MSVC)
-- **Rust toolchain** — install via [rustup](https://rustup.rs):
+- `press` tools on `PATH`: `rho`, `press_wasm_compiler`, `wasm_frontend_default`
+- Go 1.24 or newer in `~/.rho/go/toolchain/usr/local/go` (or on `PATH`)
+- LLVM 21 and `ld.lld` for `rho build`
+
+## Build and run
 
 ```bash
-curl --proto =https --tlsv1.2 -sSf https://sh.rustup.rs | sh
+./run.sh [file]
 ```
 
----
+`run.sh` builds the project with `rho build`, prepares a small runtime store,
+puts the terminal in raw mode, and runs the editor. Press `Ctrl+Q` to quit.
 
-## Building
+Run the build only:
 
 ```bash
-./run.sh
+PRESS_RHO_HOME="$PWD/.rho" ./run.sh --build-only
 ```
 
-`./run.sh` builds the Rust backend and the Qt UI incrementally, then launches the app.
+## Usage
 
-Or directly:
+- `./run.sh file.txt` opens `file.txt` (creates it on first save).
+- `./run.sh` starts with an empty buffer.
+
+| Key | Action |
+|-----|--------|
+| Arrow keys | Move the cursor |
+| Home / End | Start / end of line |
+| Page Up / Page Down | Move one page |
+| Enter | New line |
+| Tab | Insert two spaces |
+| Backspace / Delete | Delete text |
+| Ctrl+S | Save |
+| Ctrl+O | Open a file (type its path, Enter; Esc cancels) |
+| Ctrl+N | New empty buffer |
+| Ctrl+Q | Quit |
+
+The status bar shows `row:col`, line count `L:n`, `*` when modified, and the
+last message (`SAVED`, `LOADED`, `LOAD FAILED`, ...).
+
+## Project layout
+
+- `pressSRC/main.pressl` - the editor: model, key update, ANSI view
+- `guest/bubbletea.go` - Go guest package stolen by the editor; it provides
+  terminal I/O, file loading/saving and the launch configuration
+- `rho.list` - Press dependency record
+- `run.sh` - build and launch wrapper
+- `tests/test_tui.py` - pty tests for editing, saving and opening files
+
+## Tests
 
 ```bash
-./cmake-build-Debug/scriptura-lite
+python3 tests/test_tui.py
 ```
 
----
+The tests build the editor with `rho build`, start it in a pseudo terminal,
+send keys, and check the saved files and screen text. CI runs the same tests
+on Linux (`.github/workflows/ci.yml`).
 
-## Contribute
+## Notes on the Go guest
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, coding standards, and the test gate.
+The real `github.com/charmbracelet/bubbletea` package cannot run in Press's
+`wasm32-wasip1` lane: it needs `termenv` and Unix terminal syscalls that WASI
+preview 1 does not have. The project therefore steals a local Go guest package
+named `bubbletea` that provides Bubble Tea-style terminal primitives (raw byte
+input, buffered ANSI output, cursor movement, file read/write) as scalar
+functions. `pressSRC/main.pressl` implements the Bubble Tea model/update/view
+loop on top of those primitives.
+
+`run.sh` links the guest's preopen directory to the working directory (`fs/`)
+and to `/` (`root/`), so relative and absolute paths work from the editor.

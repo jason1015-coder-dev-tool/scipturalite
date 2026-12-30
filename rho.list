@@ -1,0 +1,15 @@
+{
+  "binary": "press",
+  "languages": {
+    "go": [
+      {
+        "language": "go",
+        "library": "bubbletea",
+        "command": "cp ../../guest/bubbletea.go {sandbox}/bubbletea.go"
+      }
+    ]
+  },
+  "runtimes": {},
+  "bridge": [],
+  "plugins": false
+}

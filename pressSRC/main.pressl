@@ -1,0 +1,648 @@
+# Scriptura Lite TUI - a text editor written in Press.
+#
+# It follows the Bubble Tea model -> update -> view loop:
+#   * the model lives in the top-level mutable variables below
+#   * the key handler updates the model for each byte from stdin
+#   * the render step draws the model as ANSI and moves the cursor
+# Terminal and file primitives come from the stolen Go guest "bubbletea".
+steal( bubbletea @ go "cp ../../guest/bubbletea.go {sandbox}/bubbletea.go" )
+
+# ---------------------------------------------------------------- helpers ----
+
+# flo(x): truncate toward zero.
+def(fl, x)(
+  if(x < 0)(
+    if(x > -1)( 0 )else( 0 - fl(0 - x) )
+  )else(
+    let(q = 0)(
+      (loop(q + 1 <= x)( update(q = q + 1) ), q)
+    )
+  )
+)
+
+# digit(x, place): decimal digit of x at place (1, 10, 100, ...).
+def(digit, x, place)(
+  fl(fl(x / place) - fl(x / place / 10) * 10)
+)
+
+# show_digit writes a line-number digit, or a space for a leading zero.
+def(show_digit, x, place)(
+  if(x >= place)(
+    write_byte(48 + digit(x, place))@go
+  )else(
+    write_byte(32)@go
+  )
+)
+
+# show_num writes a positive number without leading zeros.
+def(show_num, x)(
+  if(x == 0)(
+    write_byte(48)@go
+  )else(
+    ( show_digit(x, 10000),
+      show_digit(x, 1000),
+      show_digit(x, 100),
+      show_digit(x, 10),
+      write_byte(48 + digit(x, 1))@go
+    )
+  )
+)
+
+# show_opt writes the rightmost digit only when x has not ended yet.
+def(show_opt, x, place)(
+  if(x >= place)(
+    write_byte(48 + digit(x, place))@go
+  )else(
+    0
+  )
+)
+
+# show_short writes a positive number without leading zeros (5 digits max).
+def(show_short, x)(
+  if(x == 0)(
+    write_byte(48)@go
+  )else(
+    ( show_opt(x, 10000),
+      show_opt(x, 1000),
+      show_opt(x, 100),
+      show_opt(x, 10),
+      write_byte(48 + digit(x, 1))@go
+    )
+  )
+)
+
+# ---------------------------------------------------- constant UI labels ----
+
+def(label_title)( (write_byte(32)@go, write_byte(83)@go, write_byte(99)@go, write_byte(114)@go, write_byte(105)@go, write_byte(112)@go, write_byte(116)@go, write_byte(117)@go, write_byte(114)@go, write_byte(97)@go, write_byte(32)@go, write_byte(84)@go, write_byte(85)@go, write_byte(73)@go, write_byte(32)@go, write_byte(124)@go, write_byte(32)@go) )
+def(label_noname)( (write_byte(91)@go, write_byte(78)@go, write_byte(111)@go, write_byte(32)@go, write_byte(78)@go, write_byte(97)@go, write_byte(109)@go, write_byte(101)@go, write_byte(93)@go) )
+def(label_dirty)( (write_byte(32)@go, write_byte(42)@go) )
+def(label_saved)( (write_byte(83)@go, write_byte(65)@go, write_byte(86)@go, write_byte(69)@go, write_byte(68)@go) )
+def(label_loaded)( (write_byte(76)@go, write_byte(79)@go, write_byte(65)@go, write_byte(68)@go, write_byte(69)@go, write_byte(68)@go) )
+def(label_loadfail)( (write_byte(76)@go, write_byte(79)@go, write_byte(65)@go, write_byte(68)@go, write_byte(32)@go, write_byte(70)@go, write_byte(65)@go, write_byte(73)@go, write_byte(76)@go, write_byte(69)@go, write_byte(68)@go) )
+def(label_savefail)( (write_byte(83)@go, write_byte(65)@go, write_byte(86)@go, write_byte(69)@go, write_byte(32)@go, write_byte(70)@go, write_byte(65)@go, write_byte(73)@go, write_byte(76)@go, write_byte(69)@go, write_byte(68)@go) )
+def(label_nofile)( (write_byte(78)@go, write_byte(79)@go, write_byte(32)@go, write_byte(70)@go, write_byte(73)@go, write_byte(76)@go, write_byte(69)@go, write_byte(32)@go, write_byte(78)@go, write_byte(65)@go, write_byte(77)@go, write_byte(69)@go) )
+def(label_full)( (write_byte(66)@go, write_byte(85)@go, write_byte(70)@go, write_byte(70)@go, write_byte(69)@go, write_byte(82)@go, write_byte(32)@go, write_byte(70)@go, write_byte(85)@go, write_byte(76)@go, write_byte(76)@go) )
+def(label_prompt)( (write_byte(32)@go, write_byte(79)@go, write_byte(112)@go, write_byte(101)@go, write_byte(110)@go, write_byte(32)@go, write_byte(102)@go, write_byte(105)@go, write_byte(108)@go, write_byte(101)@go, write_byte(58)@go, write_byte(32)@go) )
+def(label_hints)( (write_byte(32)@go, write_byte(32)@go, write_byte(94)@go, write_byte(83)@go, write_byte(32)@go, write_byte(83)@go, write_byte(97)@go, write_byte(118)@go, write_byte(101)@go, write_byte(32)@go, write_byte(32)@go, write_byte(94)@go, write_byte(79)@go, write_byte(32)@go, write_byte(79)@go, write_byte(112)@go, write_byte(101)@go, write_byte(110)@go, write_byte(32)@go, write_byte(32)@go, write_byte(94)@go, write_byte(81)@go, write_byte(32)@go, write_byte(81)@go, write_byte(117)@go, write_byte(105)@go, write_byte(116)@go, write_byte(32)@go, write_byte(32)@go, write_byte(94)@go, write_byte(78)@go, write_byte(32)@go, write_byte(78)@go, write_byte(101)@go, write_byte(119)@go) )
+
+# ----------------------------------------------------------------- model ----
+
+update(buf = arr(131072))
+update(starts = arr(16384))
+update(ends = arr(16384))
+update(pbuf = arr(512))
+
+update(n = 0)
+update(pos = 0)
+update(top = 0)
+update(left = 0)
+update(dirty = 0)
+update(mode = 0)
+update(msg = 0)
+update(plen = 0)
+update(running = 1)
+update(nlines = 1)
+update(crow = 0)
+update(ccol = 0)
+
+update(i = 0)
+update(j = 0)
+update(k = 0)
+update(sr = 0)
+update(w = 0)
+update(tmp = 0)
+update(keep = 0)
+update(vcol = 0)
+update(cnt = 0)
+update(gw = 6)
+update(th = 1)
+update(tw = 1)
+update(R = 24)
+update(C = 80)
+update(ins = -1)
+update(reps = 1)
+update(r = 0)
+update(b2 = 0)
+update(b3 = 0)
+update(kk = 0)
+update(li = 0)
+update(ls = 0)
+update(le = 0)
+update(newrow = 0)
+update(target = 0)
+
+# ---------------------------------------------------------------- startup ----
+
+update(R = rows()@go)
+update(C = cols()@go)
+if(R < 6)( update(R = 24) )else( 0 )
+if(C < 20)( update(C = 80) )else( 0 )
+
+path_clear()@go
+update(k = 0)
+loop(k < init_len()@go)(
+  ( path_add(init_byte(k)@go)@go, update(k = k + 1) )
+)
+
+if(path_len()@go > 0)(
+  (
+    update(tmp = file_load()@go),
+    if(tmp >= 0)(
+      (
+        update(i = 0),
+        loop(i < tmp)(
+          ( set(buf, i, file_byte(i)@go), update(i = i + 1) )
+        ),
+        update(n = tmp),
+        update(msg = 2)
+      )
+    )else(
+      update(msg = 0)
+    )
+  )
+)else( 0 )
+
+enter()@go
+
+# -------------------------------------------------------- update/view loop ----
+
+loop(running == 1)(
+  (
+    set(starts, 0, 0),
+    update(nlines = 1),
+    update(i = 0),
+    loop(i < n)(
+      (
+        if(get(buf, i) == 10)(
+          if(nlines < 16384)(
+            (
+              set(ends, nlines - 1, i),
+              set(starts, nlines, i + 1),
+              update(nlines = nlines + 1)
+            )
+          )else( 0 )
+        )else( 0 ),
+        update(i = i + 1)
+      )
+    ),
+    set(ends, nlines - 1, n),
+
+    update(crow = 0),
+    update(i = 1),
+    loop(i < nlines)(
+      (
+        if(get(starts, i) <= pos)( update(crow = i) )else( 0 ),
+        update(i = i + 1)
+      )
+    ),
+
+    update(ccol = 0),
+    update(i = get(starts, crow)),
+    loop(i < pos)(
+      (
+        if(get(buf, i) == 9)(
+          update(ccol = ccol + 4 - (ccol - fl(ccol / 4) * 4))
+        )else(
+          update(ccol = ccol + 1)
+        ),
+        update(i = i + 1)
+      )
+    ),
+
+    update(th = R - 2),
+    if(th < 1)( update(th = 1) )else( 0 ),
+    update(gw = 6),
+    update(tw = C - gw),
+    if(tw < 1)( update(tw = 1) )else( 0 ),
+
+    if(crow < top)( update(top = crow) )else( 0 ),
+    if(crow >= top + th)( update(top = crow - th + 1) )else( 0 ),
+    if(ccol < left)( update(left = 0) )else( 0 ),
+    if(ccol >= left + tw)( update(left = ccol - tw + 1) )else( 0 ),
+
+    clear()@go,
+
+    style(7)@go,
+    move(1, 1)@go,
+    clear_row()@go,
+    label_title(),
+    update(w = 17),
+    if(path_len()@go > 0)(
+      (
+        update(k = 0),
+        loop(k < path_len()@go)(
+          (
+            if(w < C - 2)(
+              ( write_byte(path_byte(k)@go)@go, update(w = w + 1) )
+            )else( 0 ),
+            update(k = k + 1)
+          )
+        )
+      )
+    )else(
+      ( label_noname(), update(w = w + 9) )
+    ),
+    if(dirty == 1)( label_dirty() )else( 0 ),
+    style(0)@go,
+
+    update(sr = 0),
+    loop(sr < th)(
+      (
+        update(li = top + sr),
+        move(2 + sr, 1)@go,
+        clear_row()@go,
+        if(li < nlines)(
+          (
+            if(li == crow)( style(1)@go )else( style(2)@go ),
+            show_digit(li + 1, 10000),
+            show_digit(li + 1, 1000),
+            show_digit(li + 1, 100),
+            show_digit(li + 1, 10),
+            write_byte(48 + digit(li + 1, 1))@go,
+            write_byte(32)@go,
+            style(0)@go,
+            update(ls = get(starts, li)),
+            update(le = get(ends, li)),
+            update(i = ls),
+            update(vcol = 0),
+            update(keep = 1),
+            loop(keep)(
+              if(i < le)(
+                if(vcol >= left + tw)(
+                  update(keep = 0)
+                )else(
+                  if(get(buf, i) == 9)(
+                    (
+                      update(cnt = 4 - (vcol - fl(vcol / 4) * 4)),
+                      update(j = 0),
+                      loop(j < cnt)( (write_byte(32)@go, update(j = j + 1)) ),
+                      update(vcol = vcol + cnt),
+                      update(i = i + 1)
+                    )
+                  )else(
+                    (
+                      if(vcol >= left)(
+                        if(get(buf, i) < 32)(
+                          write_byte(32)@go
+                        )else(
+                          write_byte(get(buf, i))@go
+                        )
+                      )else( 0 ),
+                      update(vcol = vcol + 1),
+                      update(i = i + 1)
+                    )
+                  )
+                )
+              )else(
+                update(keep = 0)
+              )
+            )
+          )
+        )else(
+          ( style(2)@go, write_byte(126)@go, style(0)@go )
+        ),
+        update(sr = sr + 1)
+      )
+    ),
+
+    move(R, 1)@go,
+    style(7)@go,
+    clear_row()@go,
+    if(mode == 1)(
+      (
+        label_prompt(),
+        update(k = 0),
+        loop(k < plen)( (write_byte(get(pbuf, k))@go, update(k = k + 1)) ),
+        style(0)@go
+      )
+    )else(
+      (
+        write_byte(32)@go,
+        show_short(crow + 1),
+        write_byte(58)@go,
+        show_short(ccol + 1),
+        write_byte(32)@go,
+        write_byte(76)@go,
+        write_byte(58)@go,
+        show_short(nlines),
+        write_byte(32)@go,
+        if(dirty == 1)( write_byte(42)@go )else( write_byte(32)@go ),
+        write_byte(32)@go,
+        if(msg == 1)( label_saved() )else( 0 ),
+        if(msg == 2)( label_loaded() )else( 0 ),
+        if(msg == 3)( label_loadfail() )else( 0 ),
+        if(msg == 4)( label_savefail() )else( 0 ),
+        if(msg == 5)( label_nofile() )else( 0 ),
+        if(msg == 6)( label_full() )else( 0 ),
+        if(C >= 76)( label_hints() )else( 0 ),
+        style(0)@go
+      )
+    ),
+
+    if(mode == 1)(
+      move(R, 13 + plen)@go
+    )else(
+      move(2 + (crow - top), gw + (ccol - left) + 1)@go
+    ),
+    present()@go,
+
+    update(kk = read_byte()@go),
+    if(kk < 0)(
+      update(running = 0)
+    )else(
+      (
+        if(kk == 13)( update(kk = 10) )else( 0 ),
+        if(kk == 8)( update(kk = 127) )else( 0 ),
+        if(mode == 1)(
+          if(kk == 27)(
+            if(has_buffered()@go == 1)(
+              ( update(b2 = read_byte()@go), update(b3 = read_byte()@go) )
+            )else(
+              ( update(mode = 0), update(plen = 0) )
+            )
+          )else(
+            if(kk == 10)(
+              (
+                path_clear()@go,
+                update(k = 0),
+                loop(k < plen)(
+                  ( path_add(get(pbuf, k))@go, update(k = k + 1) )
+                ),
+                update(tmp = file_load()@go),
+                if(tmp >= 0)(
+                  (
+                    update(i = 0),
+                    loop(i < tmp)(
+                      ( set(buf, i, file_byte(i)@go), update(i = i + 1) )
+                    ),
+                    update(n = tmp),
+                    update(msg = 2)
+                  )
+                )else(
+                  (
+                    update(n = 0),
+                    update(msg = 3)
+                  )
+                ),
+                update(pos = 0),
+                update(top = 0),
+                update(left = 0),
+                update(dirty = 0),
+                update(mode = 0),
+                update(plen = 0)
+              )
+            )else(
+              if(kk == 127)(
+                if(plen > 0)( update(plen = plen - 1) )else( 0 )
+              )else(
+                if(kk >= 32)(
+                  if(plen < 512)(
+                    ( set(pbuf, plen, kk), update(plen = plen + 1) )
+                  )else( 0 )
+                )else( 0 )
+              )
+            )
+          )
+        )else(
+          (
+            if(kk == 27)(
+              if(has_buffered()@go == 1)(
+                (
+                  update(b2 = read_byte()@go),
+                  if(b2 == 91)(
+                    (
+                      update(b3 = read_byte()@go),
+                      if(b3 == 65)( update(kk = 1001) )else( 0 ),
+                      if(b3 == 66)( update(kk = 1002) )else( 0 ),
+                      if(b3 == 67)( update(kk = 1003) )else( 0 ),
+                      if(b3 == 68)( update(kk = 1004) )else( 0 ),
+                      if(b3 == 72)( update(kk = 1005) )else( 0 ),
+                      if(b3 == 70)( update(kk = 1006) )else( 0 ),
+                      if(b3 == 51)(
+                        ( update(b2 = read_byte()@go), update(kk = 1007) )
+                      )else( 0 ),
+                      if(b3 == 50)(
+                        ( update(b2 = read_byte()@go), update(kk = 0) )
+                      )else( 0 ),
+                      if(b3 == 53)( update(kk = 1009) )else( 0 ),
+                      if(b3 == 54)( update(kk = 1010) )else( 0 ),
+                      if(b3 == 49)(
+                        (
+                          update(b2 = read_byte()@go),
+                          if(b2 == 126)( update(kk = 1005) )else( update(kk = 1006) )
+                        )
+                      )else( 0 ),
+                      if(b3 == 52)(
+                        ( update(b2 = read_byte()@go), update(kk = 1006) )
+                      )else( 0 )
+                    )
+                  )else( update(kk = 0) )
+                )
+              )else(
+                update(kk = 0)
+              )
+            )else( 0 ),
+
+            if(kk == 17)( update(running = 0) )else( 0 ),
+
+            if(kk == 19)(
+              if(path_len()@go > 0)(
+                (
+                  save_clear()@go,
+                  update(i = 0),
+                  loop(i < n)(
+                    ( save_add(get(buf, i))@go, update(i = i + 1) )
+                  ),
+                  update(tmp = file_save()@go),
+                  if(tmp >= 0)(
+                    ( update(dirty = 0), update(msg = 1) )
+                  )else(
+                    update(msg = 4)
+                  )
+                )
+              )else(
+                update(msg = 5)
+              )
+            )else( 0 ),
+
+            if(kk == 15)(
+              ( update(mode = 1), update(plen = 0), update(msg = 0) )
+            )else( 0 ),
+
+            if(kk == 14)(
+              (
+                update(n = 0),
+                update(pos = 0),
+                update(top = 0),
+                update(left = 0),
+                update(dirty = 0),
+                update(msg = 0),
+                path_clear()@go
+              )
+            )else( 0 ),
+
+            if(kk == 1004)(
+              if(pos > 0)( update(pos = pos - 1) )else( 0 )
+            )else( 0 ),
+
+            if(kk == 1003)(
+              if(pos < n)( update(pos = pos + 1) )else( 0 )
+            )else( 0 ),
+
+            if(kk == 1005)(
+              update(pos = get(starts, crow))
+            )else( 0 ),
+
+            if(kk == 1006)(
+              update(pos = get(ends, crow))
+            )else( 0 ),
+
+            if(kk == 1001)(
+              if(crow > 0)(
+                (
+                  update(newrow = crow - 1),
+                  update(target = ccol),
+                  update(i = get(starts, newrow)),
+                  update(vcol = 0),
+                  update(keep = 1),
+                  loop(keep)(
+                    if(i < get(ends, newrow))(
+                      if(vcol < target)(
+                        (
+                          if(get(buf, i) == 9)(
+                            update(vcol = vcol + 4 - (vcol - fl(vcol / 4) * 4))
+                          )else(
+                            update(vcol = vcol + 1)
+                          ),
+                          update(i = i + 1)
+                        )
+                      )else(
+                        update(keep = 0)
+                      )
+                    )else(
+                      update(keep = 0)
+                    )
+                  ),
+                  update(pos = i)
+                )
+              )else( 0 )
+            )else( 0 ),
+
+            if(kk == 1002)(
+              if(crow < nlines - 1)(
+                (
+                  update(newrow = crow + 1),
+                  update(target = ccol),
+                  update(i = get(starts, newrow)),
+                  update(vcol = 0),
+                  update(keep = 1),
+                  loop(keep)(
+                    if(i < get(ends, newrow))(
+                      if(vcol < target)(
+                        (
+                          if(get(buf, i) == 9)(
+                            update(vcol = vcol + 4 - (vcol - fl(vcol / 4) * 4))
+                          )else(
+                            update(vcol = vcol + 1)
+                          ),
+                          update(i = i + 1)
+                        )
+                      )else(
+                        update(keep = 0)
+                      )
+                    )else(
+                      update(keep = 0)
+                    )
+                  ),
+                  update(pos = i)
+                )
+              )else( 0 )
+            )else( 0 ),
+
+            if(kk == 1009)(
+              (
+                update(newrow = crow - th),
+                if(newrow < 0)( update(newrow = 0) )else( 0 ),
+                update(pos = get(starts, newrow))
+              )
+            )else( 0 ),
+
+            if(kk == 1010)(
+              (
+                update(newrow = crow + th),
+                if(newrow >= nlines)( update(newrow = nlines - 1) )else( 0 ),
+                update(pos = get(starts, newrow))
+              )
+            )else( 0 ),
+
+            if(kk == 1007)(
+              if(pos < n)(
+                (
+                  update(i = pos),
+                  loop(i < n - 1)(
+                    ( set(buf, i, get(buf, i + 1)), update(i = i + 1) )
+                  ),
+                  update(n = n - 1),
+                  update(dirty = 1),
+                  update(msg = 0)
+                )
+              )else( 0 )
+            )else( 0 ),
+
+            if(kk == 127)(
+              if(pos > 0)(
+                (
+                  update(i = pos - 1),
+                  loop(i < n - 1)(
+                    ( set(buf, i, get(buf, i + 1)), update(i = i + 1) )
+                  ),
+                  update(n = n - 1),
+                  update(pos = pos - 1),
+                  update(dirty = 1),
+                  update(msg = 0)
+                )
+              )else( 0 )
+            )else( 0 ),
+
+            update(ins = -1),
+            update(reps = 1),
+            if(kk == 10)( update(ins = 10) )else( 0 ),
+            if(kk == 9)(
+              ( update(ins = 32), update(reps = 2) )
+            )else( 0 ),
+            if(kk >= 32)(
+              if(kk < 256)(
+                if(kk == 127)( update(ins = -1) )else( update(ins = kk) )
+              )else( update(ins = -1) )
+            )else( 0 ),
+            if(ins >= 0)(
+              if(n + reps <= 131072)(
+                (
+                  update(r = 0),
+                  loop(r < reps)(
+                    (
+                      update(i = n),
+                      loop(i > pos)(
+                        ( set(buf, i, get(buf, i - 1)), update(i = i - 1) )
+                      ),
+                      set(buf, pos, ins),
+                      update(n = n + 1),
+                      update(pos = pos + 1),
+                      update(r = r + 1)
+                    )
+                  ),
+                  update(dirty = 1),
+                  update(msg = 0)
+                )
+              )else(
+                update(msg = 6)
+              )
+            )else( 0 )
+          )
+        )
+      )
+    )
+  )
+)
+
+leave()@go
