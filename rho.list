@@ -5,7 +5,7 @@
       {
         "language": "go",
         "library": "bubbletea",
-        "command": "cp ../../guest/bubbletea.go {sandbox}/bubbletea.go"
+        "command": "rm -f {sandbox}/*.go; P=`readlink -f /proc/$PPID/cwd 2>/dev/null || printf %s ${PWD:-.}`; cp $P/guest/bubbletea.go {sandbox}/bubbletea.go"
       }
     ]
   },

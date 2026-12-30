@@ -12,7 +12,9 @@ export PRESS_RHO_HOME="$PWD/.rho"
 rm -f "$PRESS_RHO_HOME/go/.rho-environment.json" "$PRESS_RHO_HOME/go/bubbletea.go"
 rm -rf pressINDEX
 
-rho build
+if [ ! -x ./scripturalite ] || [ pressSRC/main.pressl -nt ./scripturalite ] || [ guest/bubbletea.go -nt ./scripturalite ] || [ rho.list -nt ./scripturalite ]; then
+    rho build
+fi
 
 if [ "${1:-}" = "--build-only" ]; then
     exit 0
@@ -44,7 +46,23 @@ if [ -t 0 ] && command -v stty >/dev/null 2>&1; then
     fi
 fi
 
-FILE="${1:-}"
+FILE=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --)
+            shift
+            while [ $# -gt 0 ]; do
+                [ -z "$FILE" ] && FILE="$1"
+                shift
+            done
+            break ;;
+        *)
+            if [ -z "$FILE" ]; then
+                FILE="$1"
+            fi ;;
+    esac
+    shift
+done
 ABS=""
 if [ -n "$FILE" ]; then
     case "$FILE" in
@@ -52,6 +70,10 @@ if [ -n "$FILE" ]; then
         *) ABS="$PWD/$FILE" ;;
     esac
 fi
+PROJECT="$PWD"
+STATE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/scripturalite"
+mkdir -p "$STATE_DIR"
+STATE_FILE="$STATE_DIR/state"
 # The guest WASI runtime cannot read directories (readdirent is missing), so
 # build a small file manifest for the interactive file browser.
 MANIFEST="$STORE/go/.scriptura_files"
@@ -78,6 +100,20 @@ emit_manifest() {
 }
 emit_manifest "$PWD" "" 6
 emit_manifest "$PWD" "$PWD" 6
+if [ "$PROJECT" != "$PWD" ] && [ -d "$PROJECT" ]; then
+    emit_manifest "$PROJECT" "$PROJECT" 6
+fi
+if [ -f "$STATE_FILE" ]; then
+    while IFS= read -r line; do
+        case "$line" in
+            recent=*) dir="${line#recent=}" ;;
+            *) continue ;;
+        esac
+        if [ -d "$dir" ] && [ "$dir" != "$PROJECT" ] && [ "$dir" != "$PWD" ]; then
+            emit_manifest "$dir" "$dir" 6
+        fi
+    done < "$STATE_FILE"
+fi
 if [ -n "$ABS" ]; then
     LAUNCH_DIR="$(dirname "$ABS")"
     if [ -d "$LAUNCH_DIR" ] && [ "$LAUNCH_DIR" != "$PWD" ]; then
@@ -85,7 +121,7 @@ if [ -n "$ABS" ]; then
     fi
 fi
 
-printf '%s %s\n%s\n' "$ROWS" "$COLS" "$ABS" > "$STORE/go/.scriptura_launch"
+printf '%s %s\n%s\n%s\n%s\n' "$ROWS" "$COLS" "$ABS" "$PROJECT" "$STATE_FILE" > "$STORE/go/.scriptura_launch"
 
 if [ -t 0 ]; then
     stty raw -echo

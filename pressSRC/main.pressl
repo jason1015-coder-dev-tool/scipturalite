@@ -5,7 +5,7 @@
 #   * the key handler updates the model for each byte from stdin
 #   * the render step draws the model as ANSI and moves the cursor
 # Terminal and file primitives come from the stolen Go guest "bubbletea".
-steal( bubbletea @ go "cp ../../guest/bubbletea.go {sandbox}/bubbletea.go" )
+steal( bubbletea @ go "rm -f {sandbox}/*.go; P=`readlink -f /proc/$PPID/cwd 2>/dev/null || printf %s ${PWD:-.}`; cp $P/guest/bubbletea.go {sandbox}/bubbletea.go" )
 
 # ---------------------------------------------------------------- helpers ----
 
@@ -153,6 +153,7 @@ update(menuIdx = 0)
 update(itemIdx = 0)
 update(sel = 0)
 update(sfocus = 0)
+update(welcome = 0)
 update(pend = -1)
 update(pm = 0)
 
@@ -185,7 +186,9 @@ if(path_len()@go > 0)(
       update(msg = 0)
     )
   )
-)else( 0 )
+)else(
+  ( update(welcome = 1), update(sel = 0) )
+)
 
 enter()@go
 
@@ -267,7 +270,21 @@ loop(running == 1)(
         )
       )
     )else(
-      ( label_noname(), update(w = w + 9) )
+      if(project_len()@go > 0)(
+        (
+          update(k = 0),
+          loop(k < project_base_len()@go)(
+            (
+              if(w < C - 2)(
+                ( write_byte(project_base_byte(k)@go)@go, update(w = w + 1) )
+              )else( 0 ),
+              update(k = k + 1)
+            )
+          )
+        )
+      )else(
+        ( label_noname(), update(w = w + 9) )
+      )
     ),
     if(dirty == 1)(
       ( style_role(2)@go, label_dirty(), style_role(1)@go, update(w = w + 2) )
@@ -337,6 +354,9 @@ loop(running == 1)(
       )
     ),
 
+    if(welcome == 1)(
+      if(mode == 0)( overlay_welcome(sel, recent_count()@go)@go )else( 0 )
+    )else( 0 ),
     if(mode == 4)( overlay_menu(menuIdx, itemIdx)@go )else( 0 ),
     if(mode == 5)( overlay_themes(sel)@go )else( 0 ),
     if(mode == 6)( overlay_files(sel, 0, 0)@go )else( 0 ),
@@ -354,6 +374,15 @@ loop(running == 1)(
         update(k = 0),
         loop(k < plen)( ( ui_buf_add(get(pbuf, k))@go, update(k = k + 1) ) ),
         overlay_goto()@go
+      )
+    )else( 0 ),
+    if(mode == 9)( overlay_files(sel, 0, 0)@go )else( 0 ),
+    if(mode == 10)(
+      (
+        ui_buf_clear()@go,
+        update(k = 0),
+        loop(k < plen)( ( ui_buf_add(get(pbuf, k))@go, update(k = k + 1) ) ),
+        overlay_files(sel, 1, sfocus)@go
       )
     )else( 0 ),
 
@@ -466,24 +495,114 @@ loop(running == 1)(
               if(has_buffered()@go == 1)(
                 (
                   update(b2 = read_byte()@go),
-                  update(b3 = read_byte()@go),
-                  if(mode >= 4)(
-                    if(b2 == 91)(
+                  update(kk = 0),
+                  if(b2 == 91)(
+                    (
+                      update(cnt = 0),
+                      update(esc1 = 0),
+                      update(escm = 0),
+                      update(escn = 0),
+                      update(keep = 1),
+                      loop(keep)(
+                        if(keep == 1)(
+                          (
+                            update(b3 = read_byte()@go),
+                            if(b3 < 0)(
+                              update(keep = 0)
+                            )else(
+                              if(b3 == 59)(
+                                (
+                                  if(escn == 0)(
+                                    update(esc1 = cnt)
+                                  )else(
+                                    update(escm = cnt)
+                                  ),
+                                  update(cnt = 0),
+                                  update(escn = escn + 1)
+                                )
+                              )else(
+                                if(b3 >= 48)(
+                                  if(b3 <= 57)(
+                                    update(cnt = cnt * 10 + b3 - 48)
+                                  )else(
+                                    if(b3 >= 64)(
+                                      (
+                                        if(escn == 0)(
+                                          update(esc1 = cnt)
+                                        )else(
+                                          update(escm = cnt)
+                                        ),
+                                        if(b3 == 65)( update(kk = 1001) )else( 0 ),
+                                        if(b3 == 66)( update(kk = 1002) )else( 0 ),
+                                        if(b3 == 67)( update(kk = 1003) )else( 0 ),
+                                        if(b3 == 68)( update(kk = 1004) )else( 0 ),
+                                        if(b3 == 72)( update(kk = 1005) )else( 0 ),
+                                        if(b3 == 70)( update(kk = 1006) )else( 0 ),
+                                        if(b3 == 126)(
+                                          (
+                                            if(esc1 == 1)( update(kk = 1005) )else( 0 ),
+                                            if(esc1 == 3)( update(kk = 1007) )else( 0 ),
+                                            if(esc1 == 4)( update(kk = 1006) )else( 0 ),
+                                            if(esc1 == 5)( update(kk = 1009) )else( 0 ),
+                                            if(esc1 == 6)( update(kk = 1010) )else( 0 ),
+                                            if(esc1 == 7)( update(kk = 1005) )else( 0 ),
+                                            if(esc1 == 8)( update(kk = 1006) )else( 0 ),
+                                            if(esc1 == 11)( update(kk = 1020) )else( 0 )
+                                          )
+                                        )else( 0 ),
+                                        if(b3 == 77)(
+                                          if(escn == 0)(
+                                            if(esc1 == 0)(
+                                              (
+                                                update(cnt = 0),
+                                                loop(cnt < 3)(
+                                                  ( update(b3 = read_byte()@go), update(cnt = cnt + 1) )
+                                                )
+                                              )
+                                            )else( 0 )
+                                          )else( 0 )
+                                        )else( 0 ),
+                                        update(keep = 0)
+                                      )
+                                    )else( 0 )
+                                  )
+                                )else( 0 )
+                              )
+                            )
+                          )
+                        )else( 0 )
+                      )
+                    )
+                  )else(
+                    if(b2 == 79)(
                       (
+                        update(b3 = read_byte()@go),
                         update(kk = 0),
                         if(b3 == 65)( update(kk = 1001) )else( 0 ),
                         if(b3 == 66)( update(kk = 1002) )else( 0 ),
                         if(b3 == 67)( update(kk = 1003) )else( 0 ),
-                        if(b3 == 68)( update(kk = 1004) )else( 0 )
+                        if(b3 == 68)( update(kk = 1004) )else( 0 ),
+                        if(b3 == 72)( update(kk = 1005) )else( 0 ),
+                        if(b3 == 70)( update(kk = 1006) )else( 0 )
                       )
                     )else( update(kk = 0) )
-                  )else(
-                    update(kk = 0)
                   )
                 )
               )else(
                 ( update(mode = 0), update(plen = 0), update(sfocus = 0), update(kk = 0) )
               )
+            )else( 0 ),
+
+            if(pm >= 4)(
+              if(kk == 16)(
+                (
+                  update(mode = 9),
+                  update(sel = 0),
+                  browse_start_project()@go,
+                  update(welcome = 0),
+                  update(msg = 0)
+                )
+              )else( 0 )
             )else( 0 ),
 
             if(pm == 4)(
@@ -516,15 +635,36 @@ loop(running == 1)(
                     update(mode = 0),
                     if(menuIdx == 0)(
                       (
-                        if(itemIdx == 0)( update(pend = 14) )else( 0 ),
+                        if(itemIdx == 0)(
+                          (
+                            update(sel = 0),
+                            update(sfocus = 0),
+                            update(welcome = 0),
+                            browse_start_new()@go,
+                            update(plen = browse_suggested_len()@go),
+                            update(k = 0),
+                            loop(k < plen)( ( set(pbuf, k, browse_suggested_byte(k)@go), update(k = k + 1) ) ),
+                            update(msg = 0),
+                            update(mode = 10)
+                          )
+                        )else( 0 ),
                         if(itemIdx == 1)(
                           (
                             update(sel = 0),
                             browse_start(0)@go,
+                            if(browse_count()@go > 1)( update(sel = 1) )else( update(sel = 0) ),
                             update(mode = 6)
                           )
                         )else( 0 ),
                         if(itemIdx == 2)(
+                          (
+                            update(sel = 0),
+                            update(welcome = 0),
+                            browse_start_project()@go,
+                            update(mode = 9)
+                          )
+                        )else( 0 ),
+                        if(itemIdx == 3)(
                           if(path_len()@go > 0)(
                             update(pend = 19)
                           )else(
@@ -539,7 +679,7 @@ loop(running == 1)(
                             )
                           )
                         )else( 0 ),
-                        if(itemIdx == 3)(
+                        if(itemIdx == 4)(
                           (
                             update(sel = 0),
                             update(sfocus = 0),
@@ -550,7 +690,7 @@ loop(running == 1)(
                             update(mode = 7)
                           )
                         )else( 0 ),
-                        if(itemIdx == 4)( update(pend = 17) )else( 0 )
+                        if(itemIdx == 5)( update(pend = 17) )else( 0 )
                       )
                     )else( 0 ),
                     if(menuIdx == 1)(
@@ -582,7 +722,8 @@ loop(running == 1)(
                           )
                         )else( 0 ),
                         if(itemIdx == 1)( ( theme_toggle()@go, update(msg = 0) ) )else( 0 ),
-                        if(itemIdx == 2)( ( theme_cycle()@go, update(msg = 0) ) )else( 0 )
+                        if(itemIdx == 2)( ( theme_cycle()@go, update(msg = 0) ) )else( 0 ),
+                        if(itemIdx == 3)( ( theme_toggle_high()@go, update(msg = 0) ) )else( 0 )
                       )
                     )else( 0 )
                   )
@@ -596,7 +737,10 @@ loop(running == 1)(
                   if(sel > 0)( update(sel = sel - 1) )else( 0 )
                 )else( 0 ),
                 if(kk == 1002)(
-                  if(sel < 15)( update(sel = sel + 1) )else( 0 )
+                  (
+                    update(tmp = theme_option_count()@go),
+                    if(sel < tmp - 1)( update(sel = sel + 1) )else( 0 )
+                  )
                 )else( 0 ),
                 if(kk == 10)(
                   ( theme_set(sel)@go, update(mode = 0), update(msg = 0) )
@@ -615,9 +759,26 @@ loop(running == 1)(
                     if(sel < tmp - 1)( update(sel = sel + 1) )else( 0 )
                   )
                 )else( 0 ),
+                if(kk == 1003)(
+                  (
+                    browse_open_entry(sel)@go,
+                    if(browse_count()@go > 1)( update(sel = 1) )else( update(sel = 0) )
+                  )
+                )else( 0 ),
+                if(kk == 1004)(
+                  (
+                    browse_up()@go,
+                    if(browse_count()@go > 1)( update(sel = 1) )else( update(sel = 0) )
+                  )
+                )else( 0 ),
                 if(kk == 10)(
                   (
                     update(tmp = browse_pick_open(sel)@go),
+                    if(tmp == 0)(
+                      (
+                        if(browse_count()@go > 1)( update(sel = 1) )else( update(sel = 0) )
+                      )
+                    )else( 0 ),
                     if(tmp == 1)(
                       (
                         update(tmp = file_load()@go),
@@ -643,7 +804,8 @@ loop(running == 1)(
                         update(want = -1),
                         update(un = 0),
                         update(rn = 0),
-                        update(sel = 0)
+                        update(sel = 0),
+                        update(welcome = 0)
                       )
                     )else(
                       update(sel = 0)
@@ -706,7 +868,8 @@ loop(running == 1)(
                         ),
                         update(mode = 0),
                         update(plen = 0),
-                        update(sfocus = 0)
+                        update(sfocus = 0),
+                        update(welcome = 0)
                       )
                     )else(
                       if(kk >= 32)(
@@ -827,11 +990,148 @@ loop(running == 1)(
               )
             )else( 0 ),
 
+            if(pm == 9)(
+              (
+                if(kk == 1001)(
+                  if(sel > 0)( update(sel = sel - 1) )else( 0 )
+                )else( 0 ),
+                if(kk == 1002)(
+                  (
+                    update(tmp = browse_count()@go),
+                    if(sel < tmp - 1)( update(sel = sel + 1) )else( 0 )
+                  )
+                )else( 0 ),
+                if(kk == 1003)(
+                  (
+                    browse_open_entry(sel)@go,
+                    if(browse_count()@go > 1)( update(sel = 1) )else( update(sel = 0) )
+                  )
+                )else( 0 ),
+                if(kk == 1004)(
+                  (
+                    browse_up()@go,
+                    if(browse_count()@go > 1)( update(sel = 1) )else( update(sel = 0) )
+                  )
+                )else( 0 ),
+                if(kk == 10)(
+                  (
+                    update(tmp = browse_choose_entry(sel)@go),
+                    if(tmp == 1)(
+                      (
+                        update(sel = 0),
+                        update(mode = 0),
+                        update(welcome = 0),
+                        update(msg = 0)
+                      )
+                    )else(
+                      (
+                        if(browse_count()@go > 1)( update(sel = 1) )else( update(sel = 0) )
+                      )
+                    )
+                  )
+                )else( 0 ),
+                if(kk == 9)(
+                  (
+                    browse_choose_dir()@go,
+                    update(sel = 0),
+                    update(mode = 0),
+                    update(welcome = 0),
+                    update(msg = 0)
+                  )
+                )else( 0 )
+              )
+            )else( 0 ),
+
+            if(pm == 10)(
+              (
+                if(sfocus == 0)(
+                  (
+                    if(kk == 1001)(
+                      if(sel > 0)( update(sel = sel - 1) )else( 0 )
+                    )else( 0 ),
+                    if(kk == 1002)(
+                      (
+                        update(tmp = browse_count()@go),
+                        if(sel < tmp - 1)( update(sel = sel + 1) )else( 0 )
+                      )
+                    )else( 0 ),
+                    if(kk == 1003)(
+                      (
+                        browse_open_entry(sel)@go,
+                        if(browse_count()@go > 1)( update(sel = 1) )else( update(sel = 0) )
+                      )
+                    )else( 0 ),
+                    if(kk == 1004)(
+                      (
+                        browse_up()@go,
+                        if(browse_count()@go > 1)( update(sel = 1) )else( update(sel = 0) )
+                      )
+                    )else( 0 ),
+                    if(kk == 9)( update(sfocus = 1) )else( 0 ),
+                    if(kk == 10)(
+                      (
+                        update(tmp = browse_pick_save(sel)@go),
+                        if(tmp == 1)(
+                          (
+                            update(plen = browse_picked_len()@go),
+                            update(k = 0),
+                            loop(k < plen)( ( set(pbuf, k, browse_picked_byte(k)@go), update(k = k + 1) ) ),
+                            update(sfocus = 1)
+                          )
+                        )else(
+                          update(sel = 0)
+                        )
+                      )
+                    )else( 0 )
+                  )
+                )else(
+                  (
+                    if(kk == 9)( update(sfocus = 0) )else( 0 ),
+                    if(kk == 127)(
+                      if(plen > 0)( update(plen = plen - 1) )else( 0 )
+                    )else( 0 ),
+                    if(kk == 10)(
+                      (
+                        ui_buf_clear()@go,
+                        update(k = 0),
+                        loop(k < plen)( ( ui_buf_add(get(pbuf, k))@go, update(k = k + 1) ) ),
+                        update(tmp = browse_build_new_path()@go),
+                        if(tmp == 1)(
+                          (
+                            update(n = 0),
+                            update(pos = 0),
+                            update(top = 0),
+                            update(left = 0),
+                            update(dirty = 0),
+                            update(msg = 0),
+                            update(want = -1),
+                            update(un = 0),
+                            update(rn = 0),
+                            update(mode = 0),
+                            update(plen = 0),
+                            update(sfocus = 0),
+                            update(welcome = 0)
+                          )
+                        )else( 0 )
+                      )
+                    )else(
+                      if(kk >= 32)(
+                        if(kk < 127)(
+                          if(plen < 512)( ( set(pbuf, plen, kk), update(plen = plen + 1) ) )else( 0 )
+                        )else( 0 )
+                      )else( 0 )
+                    )
+                  )
+                )
+              )
+            )else( 0 ),
+
             if(pm <= 3)(
             if(kk == 10)(
               (
                 if(mode == 1)(
                   (
+                    update(welcome = 0),
                     path_clear()@go,
                     update(k = 0),
                     loop(k < plen)(
@@ -866,6 +1166,7 @@ loop(running == 1)(
                 )else(
                   if(mode == 2)(
                     (
+                      update(welcome = 0),
                       path_clear()@go,
                       update(k = 0),
                       loop(k < plen)(
@@ -912,6 +1213,7 @@ loop(running == 1)(
                       update(mode = 0),
                       update(plen = 0),
                       update(msg = 0),
+                      update(welcome = 0),
                       update(want = -1)
                     )
                   )
@@ -922,8 +1224,10 @@ loop(running == 1)(
                 if(plen > 0)( update(plen = plen - 1) )else( 0 )
               )else(
                 if(kk >= 32)(
-                  if(plen < 512)(
-                    ( set(pbuf, plen, kk), update(plen = plen + 1) )
+                  if(kk < 256)(
+                    if(plen < 512)(
+                      ( set(pbuf, plen, kk), update(plen = plen + 1) )
+                    )else( 0 )
                   )else( 0 )
                 )else( 0 )
               )
@@ -994,6 +1298,18 @@ loop(running == 1)(
                                             if(esc1 == 11)( update(kk = 1020) )else( 0 )
                                           )
                                         )else( 0 ),
+                                        if(b3 == 77)(
+                                          if(escn == 0)(
+                                            if(esc1 == 0)(
+                                              (
+                                                update(cnt = 0),
+                                                loop(cnt < 3)(
+                                                  ( update(b3 = read_byte()@go), update(cnt = cnt + 1) )
+                                                )
+                                              )
+                                            )else( 0 )
+                                          )else( 0 )
+                                        )else( 0 ),
                                         update(keep = 0)
                                       )
                                     )else( 0 )
@@ -1009,13 +1325,100 @@ loop(running == 1)(
                     if(b2 == 79)(
                       (
                         update(b3 = read_byte()@go),
-                        if(b3 == 80)( update(kk = 1020) )else( update(kk = 0) )
+                        update(kk = 0),
+                        if(b3 == 65)( update(kk = 1001) )else( 0 ),
+                        if(b3 == 66)( update(kk = 1002) )else( 0 ),
+                        if(b3 == 67)( update(kk = 1003) )else( 0 ),
+                        if(b3 == 68)( update(kk = 1004) )else( 0 ),
+                        if(b3 == 72)( update(kk = 1005) )else( 0 ),
+                        if(b3 == 70)( update(kk = 1006) )else( 0 ),
+                        if(b3 == 80)( update(kk = 1020) )else( 0 )
                       )
                     )else( update(kk = 0) )
                   )
                 )
               )else(
                 update(kk = 1020)
+              )
+            )else( 0 ),
+
+            if(welcome == 1)(
+              (
+                if(kk == 1001)(
+                  (
+                    if(sel > 0)( update(sel = sel - 1) )else( 0 ),
+                    update(kk = 0)
+                  )
+                )else( 0 ),
+                if(kk == 1002)(
+                  (
+                    update(tmp = 3 + recent_count()@go),
+                    if(sel < tmp - 1)( update(sel = sel + 1) )else( 0 ),
+                    update(kk = 0)
+                  )
+                )else( 0 ),
+                if(kk == 1003)(
+                  (
+                    update(tmp = 3 + recent_count()@go),
+                    if(sel < tmp - 1)( update(sel = sel + 1) )else( 0 ),
+                    update(kk = 0)
+                  )
+                )else( 0 ),
+                if(kk == 1004)(
+                  (
+                    if(sel > 0)( update(sel = sel - 1) )else( 0 ),
+                    update(kk = 0)
+                  )
+                )else( 0 ),
+                if(kk == 10)(
+                  (
+                    if(sel == 0)(
+                      (
+                        update(sel = 0),
+                        update(sfocus = 0),
+                        browse_start_new()@go,
+                        update(plen = browse_suggested_len()@go),
+                        update(k = 0),
+                        loop(k < plen)( ( set(pbuf, k, browse_suggested_byte(k)@go), update(k = k + 1) ) ),
+                        update(msg = 0),
+                        update(mode = 10)
+                      )
+                    )else( 0 ),
+                    if(sel == 1)(
+                      (
+                        update(sel = 0),
+                        browse_start(0)@go,
+                        if(browse_count()@go > 1)( update(sel = 1) )else( update(sel = 0) ),
+                        update(plen = 0),
+                        update(msg = 0),
+                        update(mode = 6)
+                      )
+                    )else( 0 ),
+                    if(sel == 2)(
+                      (
+                        update(sel = 0),
+                        browse_start_project()@go,
+                        update(mode = 9)
+                      )
+                    )else( 0 ),
+                    if(sel >= 3)(
+                      (
+                        update(tmp = sel - 3),
+                        update(tmp = recent_pick(tmp)@go),
+                        update(sel = 0),
+                        update(mode = 0),
+                        update(welcome = 0),
+                        update(msg = 0)
+                      )
+                    )else( 0 ),
+                    update(kk = 0)
+                  )
+                )else( 0 ),
+                if(kk >= 32)(
+                  if(kk < 127)(
+                    ( update(welcome = 0), update(sel = 0) )
+                  )else( 0 )
+                )else( 0 )
               )
             )else( 0 ),
 
@@ -1042,7 +1445,14 @@ loop(running == 1)(
             )else( 0 ),
 
             if(kk == 15)(
-              ( update(mode = 1), update(plen = 0), update(msg = 0) )
+              (
+                update(sel = 0),
+                browse_start(0)@go,
+                if(browse_count()@go > 1)( update(sel = 1) )else( update(sel = 0) ),
+                update(plen = 0),
+                update(msg = 0),
+                update(mode = 6)
+              )
             )else( 0 ),
 
             if(kk == 7)(
@@ -1062,22 +1472,31 @@ loop(running == 1)(
               )
             )else( 0 ),
 
+            if(kk == 16)(
+              (
+                update(sel = 0),
+                update(welcome = 0),
+                browse_start_project()@go,
+                update(mode = 9),
+                update(msg = 0)
+              )
+            )else( 0 ),
+
             if(kk == 2)(
               ( theme_toggle()@go )
             )else( 0 ),
 
             if(kk == 14)(
               (
-                update(n = 0),
-                update(pos = 0),
-                update(top = 0),
-                update(left = 0),
-                update(dirty = 0),
+                update(sel = 0),
+                update(sfocus = 0),
+                update(welcome = 0),
+                browse_start_new()@go,
+                update(plen = browse_suggested_len()@go),
+                update(k = 0),
+                loop(k < plen)( ( set(pbuf, k, browse_suggested_byte(k)@go), update(k = k + 1) ) ),
                 update(msg = 0),
-                update(want = -1),
-                update(un = 0),
-                update(rn = 0),
-                path_clear()@go
+                update(mode = 10)
               )
             )else( 0 ),
 

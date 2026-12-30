@@ -23,12 +23,18 @@ var launchOnce bool
 var termRows = 24
 var termCols = 80
 var initialPath string
+var projectPath string
+var settingsPath string
 
 var pathBuf []byte
 var loaded []byte
 var saveBuf []byte
 
 // loadLaunch reads the launch file written by run.sh in the guest root.
+// Line 1: rows cols
+// Line 2: initial file path
+// Line 3: initial project browser root
+// Line 4: settings file path
 func loadLaunch() {
 	if launchOnce {
 		return
@@ -38,7 +44,7 @@ func loadLaunch() {
 	if err != nil {
 		return
 	}
-	lines := strings.SplitN(string(b), "\n", 2)
+	lines := strings.SplitN(string(b), "\n", 4)
 	fields := strings.Fields(lines[0])
 	if len(fields) >= 2 {
 		if r, err := strconv.Atoi(fields[0]); err == nil && r > 0 {
@@ -51,6 +57,13 @@ func loadLaunch() {
 	if len(lines) > 1 {
 		initialPath = strings.TrimRight(lines[1], "\r\n")
 	}
+	if len(lines) > 2 {
+		projectPath = strings.TrimRight(lines[2], "\r\n")
+	}
+	if len(lines) > 3 {
+		settingsPath = strings.TrimRight(lines[3], "\r\n")
+	}
+	loadState()
 }
 
 // resolve maps an editor path into the guest filesystem preopen.
@@ -84,6 +97,124 @@ func init_byte(i float64) float64 {
 		return -1
 	}
 	return float64(initialPath[k])
+}
+
+func project_len() float64 {
+	loadLaunch()
+	return float64(len(projectPath))
+}
+
+func project_byte(i float64) float64 {
+	loadLaunch()
+	k := int(i)
+	if k < 0 || k >= len(projectPath) {
+		return -1
+	}
+	return float64(projectPath[k])
+}
+
+func projectBase() string {
+	p := strings.TrimRight(projectPath, "/")
+	if i := strings.LastIndexByte(p, '/'); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+func project_base_len() float64 {
+	loadLaunch()
+	return float64(len(projectBase()))
+}
+
+func project_base_byte(i float64) float64 {
+	loadLaunch()
+	s := projectBase()
+	k := int(i)
+	if k < 0 || k >= len(s) {
+		return -1
+	}
+	return float64(s[k])
+}
+
+var recentProjects []string
+
+func loadState() {
+	if settingsPath == "" {
+		return
+	}
+	b, err := os.ReadFile(resolve(settingsPath))
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimRight(line, "\r")
+		if strings.HasPrefix(line, "theme=") {
+			if i, err := strconv.Atoi(line[6:]); err == nil {
+				applyThemeIndex(i)
+			}
+		} else if strings.HasPrefix(line, "recent=") {
+			p := line[7:]
+			if p != "" {
+				recentProjects = append(recentProjects, p)
+			}
+		}
+	}
+}
+
+func saveState() {
+	if settingsPath == "" {
+		return
+	}
+	var sb strings.Builder
+	sb.WriteString("theme=")
+	sb.WriteString(strconv.Itoa(themeIndex()))
+	sb.WriteString("\n")
+	for _, p := range recentProjects {
+		sb.WriteString("recent=")
+		sb.WriteString(p)
+		sb.WriteString("\n")
+	}
+	os.WriteFile(resolve(settingsPath), []byte(sb.String()), 0644)
+}
+
+func addRecent(p string) {
+	if p == "" {
+		return
+	}
+	out := make([]string, 0, 10)
+	out = append(out, p)
+	for _, old := range recentProjects {
+		if old != p && len(out) < 10 {
+			out = append(out, old)
+		}
+	}
+	recentProjects = out
+	saveState()
+}
+
+func recent_count() float64 {
+	loadLaunch()
+	if len(recentProjects) > 5 {
+		return 5
+	}
+	return float64(len(recentProjects))
+}
+
+func recentEntry(i int) string {
+	if i < 0 || i >= len(recentProjects) || i >= 5 {
+		return ""
+	}
+	return recentProjects[i]
+}
+
+func recent_pick(i float64) float64 {
+	loadLaunch()
+	idx := int(i)
+	if idx < 0 || idx >= len(recentProjects) || idx >= 5 {
+		return 0
+	}
+	projectPath = recentProjects[idx]
+	return 1
 }
 
 func path_clear() float64 {
@@ -236,8 +367,24 @@ var familyNames = []string{"Default", "Blue", "Green", "Red", "Yellow", "Brown",
 
 var themeFamily = 0
 var themeDark = true
+var themeHigh = false
 var themeReady = false
 var themeCache uiTheme
+
+func scaleRGB(c rgb, f float64) rgb {
+	return rgb{int(float64(c.r) * f), int(float64(c.g) * f), int(float64(c.b) * f)}
+}
+
+func lightenRGB(c rgb, f float64) rgb {
+	ch := func(v int) int {
+		n := int(float64(v) * f)
+		if n > 255 {
+			return 255
+		}
+		return n
+	}
+	return rgb{ch(c.r), ch(c.g), ch(c.b)}
+}
 
 func blend(a, b rgb, t float64) rgb {
 	return rgb{
@@ -386,6 +533,30 @@ func buildTheme(family int, dark bool) uiTheme {
 		t.ok = rgb{21, 128, 61}
 		t.err = rgb{220, 38, 38}
 	}
+	if themeHigh {
+		if dark {
+			t.bg = scaleRGB(t.bg, 0.55)
+			t.base = scaleRGB(t.base, 0.55)
+			t.text = rgb{255, 255, 255}
+			t.svg = rgb{255, 255, 255}
+			t.button = rgb{55, 55, 58}
+			t.border = rgb{130, 130, 132}
+			t.light = rgb{70, 70, 73}
+			t.mid = rgb{75, 75, 78}
+			t.dark = rgb{90, 90, 93}
+			t.highlight = lightenRGB(t.highlight, 1.08)
+		} else {
+			t.bg = lightenRGB(t.bg, 1.02)
+			t.text = rgb{0, 0, 0}
+			t.svg = rgb{0, 0, 0}
+			t.button = rgb{225, 225, 229}
+			t.border = rgb{150, 150, 155}
+			t.light = rgb{215, 215, 219}
+			t.mid = rgb{185, 185, 190}
+			t.dark = rgb{160, 160, 165}
+			t.highlight = lightenRGB(t.highlight, 1.08)
+		}
+	}
 	return t
 }
 
@@ -400,12 +571,21 @@ func currentTheme() uiTheme {
 func theme_cycle() float64 {
 	themeFamily = (themeFamily + 1) % 8
 	themeReady = false
+	saveState()
 	return float64(themeFamily)
 }
 
 func theme_toggle() float64 {
 	themeDark = !themeDark
 	themeReady = false
+	saveState()
+	return 0
+}
+
+func theme_toggle_high() float64 {
+	themeHigh = !themeHigh
+	themeReady = false
+	saveState()
 	return 0
 }
 
@@ -414,7 +594,11 @@ func themeLabel() string {
 	if !themeDark {
 		mode = "Light"
 	}
-	return familyNames[themeFamily%8] + " " + mode
+	name := familyNames[themeFamily%8] + " " + mode
+	if themeHigh {
+		name += " High Contrast"
+	}
+	return name
 }
 
 func theme_label_len() float64 {
@@ -822,10 +1006,28 @@ func hl_end() float64 {
 // ---------------------------------------------------------- theme picker ----
 
 func themeIndex() int {
+	off := 2
 	if themeDark {
-		return themeFamily * 2
+		off = 0
 	}
-	return themeFamily*2 + 1
+	if themeHigh {
+		off++
+	}
+	return themeFamily*4 + off
+}
+
+func applyThemeIndex(i int) {
+	if i < 0 {
+		i = 0
+	}
+	if i > 31 {
+		i = 31
+	}
+	themeFamily = i / 4
+	rem := i % 4
+	themeDark = rem < 2
+	themeHigh = (rem % 2) == 1
+	themeReady = false
 }
 
 func theme_current() float64 {
@@ -834,28 +1036,25 @@ func theme_current() float64 {
 
 func theme_set(idx float64) float64 {
 	i := int(idx)
-	if i < 0 {
-		i = 0
-	}
-	if i > 15 {
-		i = 15
-	}
-	themeFamily = i / 2
-	themeDark = (i % 2) == 0
-	themeReady = false
-	return float64(i)
+	applyThemeIndex(i)
+	saveState()
+	return float64(themeIndex())
 }
 
 func theme_option_count() float64 {
-	return 16
+	return 32
 }
 
 func themeOptionName(idx int) string {
 	mode := "Light"
-	if idx%2 == 0 {
+	if idx%4 < 2 {
 		mode = "Dark"
 	}
-	return familyNames[(idx/2)%8] + " " + mode
+	name := familyNames[(idx/4)%8] + " " + mode
+	if idx%2 == 1 {
+		name += " High Contrast"
+	}
+	return name
 }
 
 // ---------------------------------------------------------- file browser ----
@@ -869,6 +1068,8 @@ var browseDir string
 var browseEntries []browseEntry
 var browsePicked string
 var uiBuf []byte
+var browsePickDir bool
+var browseNew bool
 
 func browseJoin(dir, name string) string {
 	if dir == "" {
@@ -928,6 +1129,9 @@ func browseScan() {
 			if parts[0] != browseDir {
 				continue
 			}
+			if (browsePickDir || browseNew) && parts[2] != "D" {
+				continue
+			}
 			if len(entries) >= 2000 {
 				break
 			}
@@ -973,9 +1177,90 @@ func browseBaseName(p string) string {
 }
 
 func browse_start(mode float64) float64 {
-	browseDir = browseDirOfPath(string(pathBuf))
+	browsePickDir = false
+	browseNew = false
+	if len(pathBuf) > 0 {
+		browseDir = browseDirOfPath(string(pathBuf))
+	} else {
+		browseDir = projectPath
+	}
 	browseScan()
 	browsePicked = ""
+	return 0
+}
+
+func browse_start_project() float64 {
+	browsePickDir = true
+	browseNew = false
+	browseDir = projectPath
+	browseScan()
+	browsePicked = ""
+	return 0
+}
+
+func browse_start_new() float64 {
+	browsePickDir = false
+	browseNew = true
+	browseDir = projectPath
+	browseScan()
+	browsePicked = ""
+	return 0
+}
+
+func browse_open_entry(sel float64) float64 {
+	i := int(sel)
+	if i < 0 || i >= len(browseEntries) {
+		return 0
+	}
+	e := browseEntries[i]
+	if e.name == ".." {
+		browseDir = browseParent(browseDir)
+		browseScan()
+		return 0
+	}
+	if e.dir {
+		browseDir = browseJoin(browseDir, e.name)
+		browseScan()
+		return 0
+	}
+	return 0
+}
+
+func browse_choose_dir() float64 {
+	if browseDir != "" {
+		projectPath = browseDir
+		addRecent(projectPath)
+	}
+	browsePickDir = false
+	return 0
+}
+
+func browse_choose_entry(sel float64) float64 {
+	i := int(sel)
+	if i < 0 || i >= len(browseEntries) {
+		return 0
+	}
+	e := browseEntries[i]
+	if e.name == ".." {
+		browseDir = browseParent(browseDir)
+		browseScan()
+		return 0
+	}
+	if !e.dir {
+		return 0
+	}
+	browseDir = browseJoin(browseDir, e.name)
+	if browseDir != "" {
+		projectPath = browseDir
+		addRecent(projectPath)
+	}
+	browsePickDir = false
+	return 1
+}
+
+func browse_up() float64 {
+	browseDir = browseParent(browseDir)
+	browseScan()
 	return 0
 }
 
@@ -1065,6 +1350,9 @@ func browse_picked_byte(k float64) float64 {
 }
 
 func browseSuggested() string {
+	if browseNew {
+		return "untitled.txt"
+	}
 	base := browseBaseName(string(pathBuf))
 	if base == "" {
 		base = "untitled.txt"
@@ -1100,6 +1388,16 @@ func browse_build_path() float64 {
 	return float64(len(pathBuf))
 }
 
+func browse_build_new_path() float64 {
+	name := strings.TrimSpace(string(uiBuf))
+	if name == "" || strings.ContainsAny(name, "/\\\x00") || name == "." || name == ".." {
+		return 0
+	}
+	pathBuf = []byte(browseJoin(browseDir, name))
+	browseNew = false
+	return 1
+}
+
 // ------------------------------------------------------- overlay drawing ----
 
 type menuEntry struct {
@@ -1108,9 +1406,9 @@ type menuEntry struct {
 }
 
 var menuDefs = [][]menuEntry{
-	{{"New", "Ctrl+N"}, {"Open...", "Ctrl+O"}, {"Save", "Ctrl+S"}, {"Save As...", ""}, {"Quit", "Ctrl+Q"}},
+	{{"New", "Ctrl+N"}, {"Open...", "Ctrl+O"}, {"Open Project...", ""}, {"Save", "Ctrl+S"}, {"Save As...", ""}, {"Quit", "Ctrl+Q"}},
 	{{"Undo", "Ctrl+Z"}, {"Redo", "Ctrl+Y"}, {"Goto Line...", "Ctrl+G"}},
-	{{"Theme...", ""}, {"Toggle Light/Dark", "Ctrl+B"}, {"Cycle Theme", "Ctrl+T"}},
+	{{"Theme...", ""}, {"Toggle Light/Dark", "Ctrl+B"}, {"Cycle Theme", "Ctrl+T"}, {"Toggle High Contrast", ""}},
 }
 
 func menu_items(m float64) float64 {
@@ -1261,16 +1559,17 @@ func overlay_menu(mi, ii float64) float64 {
 func overlay_themes(sel float64) float64 {
 	loadLaunch()
 	t := currentTheme()
-	width := 28
+	width := 38
 	if width > termCols-2 {
 		width = termCols - 2
 	}
 	if width < 16 {
 		return 0
 	}
+	total := int(theme_option_count())
 	visible := termRows - 6
-	if visible > 16 {
-		visible = 16
+	if visible > total {
+		visible = total
 	}
 	if visible < 5 {
 		visible = 5
@@ -1296,12 +1595,12 @@ func overlay_themes(sel float64) float64 {
 	if start < 0 {
 		start = 0
 	}
-	if start > 16-visible {
-		start = 16 - visible
+	if start > total-visible {
+		start = total - visible
 	}
 	for r := 0; r < visible; r++ {
 		idx := start + r
-		if idx >= 16 {
+		if idx >= total {
 			break
 		}
 		selected := idx == int(sel)
@@ -1377,11 +1676,24 @@ func overlay_files(sel, saveMode, sfocus float64) float64 {
 	if save {
 		title = " Save "
 	}
+	if browsePickDir {
+		title = " Project "
+	}
+	if browseNew {
+		title = " New "
+	}
 	dirShow := browseDir
 	if dirShow == "" {
 		dirShow = "."
 	}
 	title += dirShow + " "
+	hint := "Up/Down select  Enter open  Right dir  Left up  Esc cancel"
+	if browsePickDir {
+		hint = "Up/Down select  Enter choose  Right dir  Left up  Tab current  Esc cancel"
+	}
+	if save {
+		hint = "Up/Down select  Enter choose  Tab name  Esc cancel"
+	}
 	uiBox(row, col, width, height, title)
 	inner := width - 2
 	count := len(browseEntries)
@@ -1437,12 +1749,15 @@ func overlay_files(sel, saveMode, sfocus float64) float64 {
 		uiAt(nr, col+1, ufg, ubg, uattr, fitText(line, inner))
 		uiAt(nr, col+width-1, t.border, t.bg, "", "│")
 	}
-	hint := "Up/Down select  Enter open  Esc cancel"
 	if save {
 		if sfocus != 0 {
 			hint = "Type name  Enter save  Tab list  Esc cancel"
-		} else {
-			hint = "Up/Down select  Enter choose  Tab name  Esc cancel"
+		}
+	}
+	if browseNew {
+		hint = "Up/Down select folder  Enter open  Tab name  Esc cancel"
+		if sfocus != 0 {
+			hint = "Type name  Enter create  Tab list  Esc cancel"
 		}
 	}
 	uiHint(row+height, col, width, hint)
@@ -1476,5 +1791,80 @@ func overlay_goto() float64 {
 	uiAt(row+1, col+1, t.text, t.base, "", fitText(line, width-2))
 	uiAt(row+1, col+width-1, t.border, t.bg, "", "│")
 	uiHint(row+height, col, width, "Type a number  Up/Down adjust  Enter go  Esc cancel")
+	return 0
+}
+
+type welcomeLine struct {
+	text string
+	sel  bool
+}
+
+func overlay_welcome(sel, recentCount float64) float64 {
+	loadLaunch()
+	t := currentTheme()
+	width := 50
+	if width > termCols-2 {
+		width = termCols - 2
+	}
+	if width < 20 {
+		return 0
+	}
+	lines := []welcomeLine{
+		{text: "Scriptura Lite"},
+		{text: ""},
+		{text: "New File", sel: int(sel) == 0},
+		{text: "Open File...", sel: int(sel) == 1},
+		{text: "Open Project...", sel: int(sel) == 2},
+	}
+	recent := int(recentCount)
+	if recent > 5 {
+		recent = 5
+	}
+	if recent > 0 {
+		lines = append(lines, welcomeLine{text: ""})
+		lines = append(lines, welcomeLine{text: "Recent Projects"})
+		for i := 0; i < recent; i++ {
+			lines = append(lines, welcomeLine{text: recentEntry(i), sel: int(sel) == 3+i})
+		}
+	}
+	height := len(lines) + 2
+	row := 2 + (termRows-2-height)/2
+	if row < 2 {
+		row = 2
+	}
+	if row+height > termRows-1 {
+		return 0
+	}
+	col := (termCols-width)/2 + 1
+	if col < 1 {
+		col = 1
+	}
+	uiBox(row, col, width, height, " Scriptura Lite ")
+	for i, ln := range lines {
+		fg, bg, attr := t.text, t.bg, ""
+		label := ln.text
+		if i == 0 {
+			fg, attr = t.highlight, ";1"
+			label = "  " + ln.text
+		} else if ln.text == "Recent Projects" {
+			fg = t.svg
+			label = "  " + ln.text
+		} else if i >= 2 && i <= 4 {
+			label = "    " + ln.text
+			if ln.sel {
+				label = "  > " + ln.text
+				fg, bg, attr = rgb{255, 255, 255}, t.highlight, ";1"
+			}
+		} else if i > 4 && ln.text != "" {
+			label = "    " + ln.text
+			if ln.sel {
+				label = "  > " + ln.text
+				fg, bg, attr = rgb{255, 255, 255}, t.highlight, ";1"
+			}
+		}
+		uiAt(row+1+i, col+1, fg, bg, attr, fitText(label, width-2))
+		uiAt(row+1+i, col+width-1, t.border, t.bg, "", "│")
+	}
+	uiHint(row+height, col, width, "Type to new file  Enter choose  Esc menu  Ctrl+Q quit")
 	return 0
 }

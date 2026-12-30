@@ -94,6 +94,7 @@ def check(name, cond, detail=""):
 def main():
     build()
     tmp = tempfile.mkdtemp(prefix="scriptura-test-")
+    os.environ["XDG_CONFIG_HOME"] = os.path.join(tmp, "config")
     try:
         # Edit, move, delete, save.
         path = os.path.join(tmp, "tui_new.txt")
@@ -106,16 +107,53 @@ def main():
             data = fh.read()
         check("edit session saves expected bytes", data == b"Zb  cd\nX", repr(data))
 
-        # Open a relative path through the prompt.
-        out, err, rc = session([b"\x0f", b"rho.list", b"\r", b"\x11"], [])
+        # Ctrl+O opens the interactive file browser; select rho.list and open it.
+        skip = {".rho", ".git", "pressINDEX", "node_modules"}
+        names = [n for n in os.listdir(ROOT) if n not in skip]
+        dirs = sorted(n for n in names if os.path.isdir(os.path.join(ROOT, n)))
+        files = sorted(n for n in names if not os.path.isdir(os.path.join(ROOT, n)))
+        pick = 1 + len(dirs) + files.index("rho.list")
+        out, err, rc = session([b"\x0f"] + [b"\x1b[B"] * pick + [b"\r", b"\x11"], [])
+        text = screen_text(out)
         check("open session exits cleanly", rc == 0, "rc=%r err=%r" % (rc, err[-300:]))
-        check("open prompt loads relative path", "rho.list" in out and "LOADED" in out and "Open file:" in out)
+        check("open browser lists files and loads the pick", " Open " in text and "rho.list" in text and "LOADED" in text, text[-400:])
 
-        # New buffer clears the edited state.
-        out, err, rc = session([b"hello", b"\x0e", b"\x11"], [])
+        # Ctrl+N opens the new-file browser; Tab then Enter creates a new buffer.
+        out, err, rc = session([b"hello", b"\x0e", b"\t", b"\r", b"\x11"], [])
         check("new-buffer session exits cleanly", rc == 0, "rc=%r err=%r" % (rc, err[-300:]))
         text = screen_text(out)
+        check("new browser shown", " New " in text and "Name:" in text, text[-400:])
         check("new buffer clears modified mark", "1:1 L:1 " in text and "1:1 L:1 *" not in text, text[-200:])
+
+        # The new-file browser lists only folders.
+        out, err, rc = session([b"\x0e", b"\x11"], [])
+        text = screen_text(out)
+        check("new browser session exits cleanly", rc == 0, "rc=%r err=%r" % (rc, err[-300:]))
+        check("new browser hides files", " New " in text and "rho.list" not in text and "README.md" not in text, text[-400:])
+
+        # New File from welcome opens the browser and creates the file in the chosen folder.
+        sub = "zz_new_dir_test"
+        subpath = os.path.join(ROOT, sub)
+        if os.path.isdir(subpath):
+            shutil.rmtree(subpath)
+        os.mkdir(subpath)
+        try:
+            skip = {".rho", ".git", "pressINDEX", "node_modules"}
+            names = [n for n in os.listdir(ROOT) if n not in skip]
+            dirs = sorted(n for n in names if os.path.isdir(os.path.join(ROOT, n)))
+            pick = 1 + dirs.index(sub)
+            keys = [b"\r"] + [b"\x1b[B"] * pick + [b"\r", b"\t"]
+            keys += [b"\x7f"] * len("untitled.txt") + [b"new.txt", b"\r", b"hi", b"\x13", b"\x11"]
+            out, err, rc = session(keys, [])
+            check("new-file session exits cleanly", rc == 0, "rc=%r err=%r" % (rc, err[-300:]))
+            data = b""
+            target = os.path.join(subpath, "new.txt")
+            if os.path.exists(target):
+                with open(target, "rb") as fh:
+                    data = fh.read()
+            check("new file is created in the chosen folder", data == b"hi", repr(data))
+        finally:
+            shutil.rmtree(subpath, ignore_errors=True)
 
         # Undo and redo restore edits.
         path = os.path.join(tmp, "tui_undo.txt")
@@ -176,6 +214,44 @@ def main():
         with open(path, "rb") as fh:
             data = fh.read()
         check("sticky column restored on short line", data == b"abcdef\nx\nabZcdef\n", repr(data))
+
+        # Welcome screen appears when launched with no file or project.
+        out, err, rc = session([b"\x11"], [])
+        text = screen_text(out)
+        check("welcome session exits cleanly", rc == 0, "rc=%r err=%r" % (rc, err[-300:]))
+        check("welcome screen shows project actions", "Open Project..." in text and "New File" in text, text[-400:])
+
+        # Direction keys move the welcome selection to Open Project and Enter opens it.
+        out, err, rc = session([b"\x1b[B", b"\x1b[B", b"\r", b"\x11"], [])
+        text = screen_text(out)
+        check("welcome arrow selection exits cleanly", rc == 0, "rc=%r err=%r" % (rc, err[-300:]))
+        check("welcome arrow keys select Open Project", " Project " in text and "tests" in text, text[-400:])
+
+        # Typing and Backspace work in a new buffer started from welcome.
+        out, err, rc = session([b"abc", b"\x7f", b"\x11"], [])
+        text = screen_text(out)
+        check("welcome typing session exits cleanly", rc == 0, "rc=%r err=%r" % (rc, err[-300:]))
+        check("welcome typing and backspace work", "1:3 L:1 *" in text, text[-400:])
+
+        # Ctrl+P project picker selects the highlighted folder inside the editor.
+        state = os.path.join(tmp, "config", "scripturalite", "state")
+        if os.path.exists(state):
+            os.remove(state)
+        out, err, rc = session([b"\x10", b"\x1b[B", b"\r", b"\x11"], [])
+        text = screen_text(out)
+        check("project picker session exits cleanly", rc == 0, "rc=%r err=%r" % (rc, err[-300:]))
+        check("project picker returns to editor", "1:1 L:1 " in text, text[-400:])
+        saved = open(state).read() if os.path.exists(state) else ""
+        check("project picker saves recent project", "recent=" in saved, repr(saved))
+
+        # Theme selector lists high-contrast themes and saves the choice.
+        out, err, rc = session([b"\x1bOP", b"\x1b[C", b"\x1b[C", b"\r", b"\x1b[B", b"\r", b"\x11"], [])
+        text = screen_text(out)
+        check("theme session exits cleanly", rc == 0, "rc=%r err=%r" % (rc, err[-300:]))
+        check("theme selector shows high contrast themes", "Theme" in text and "High Contrast" in text, text[-400:])
+        state = os.path.join(tmp, "config", "scripturalite", "state")
+        saved = open(state).read() if os.path.exists(state) else ""
+        check("theme selection is saved", "theme=1" in saved, repr(saved))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("All TUI tests passed.", flush=True)
